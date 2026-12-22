@@ -18,6 +18,9 @@ horror elegante, numeri sempre leggibili.
   conto in CSV si importano e i movimenti vengono riconosciuti da soli: giroconti,
   tributi, ricorrenti, incassi di fatture.
 - **Il patto**: le regole fiscali anno per anno. Si sceglie, non si spiega.
+- **L'app**: dall'app di Claude per computer la pagina si installa come applicazione, con
+  finestra, icona e menu suoi; sull'icona compaiono i giorni alla prossima scadenza quando
+  sono trenta o meno.
 
 ## Dove stanno i dati
 
@@ -36,7 +39,7 @@ Nessuna dipendenza e nessuna compilazione: HTML, CSS e moduli JavaScript.
 ```
 index.html
 src/engine/   calcoli puri: regole, imposta, scadenze, cassa, lettura CSV, abbinamento
-src/app/      schermate, finestre, archivio, illustrazioni
+src/app/      schermate, finestre, archivio, illustrazioni, app da scrivania
 src/styles/   la Cripta
 test/         prove del motore
 ```
