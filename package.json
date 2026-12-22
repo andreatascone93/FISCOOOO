@@ -1,0 +1,10 @@
+{
+  "name": "fiscoooo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Gestionale fiscale personale: accantonamenti, scadenze e cassa mensile.",
+  "scripts": {
+    "test": "node --test"
+  }
+}

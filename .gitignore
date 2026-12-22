@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.DS_Store
+# I dati personali non entrano mai nel repository
+dati/
+*.dati.json
