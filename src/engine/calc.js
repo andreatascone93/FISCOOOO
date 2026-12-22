@@ -16,10 +16,15 @@ export const PROFILO_PREDEFINITO = {
   previsionale: {},
 };
 
-/** Profilo valido per un anno: quello dell'anno, o l'ultimo definito prima, sopra i valori predefiniti. */
+/**
+ * Profilo valido per un anno: quello dell'anno, o l'ultimo definito prima; per gli anni che vengono
+ * prima di ogni scelta vale il primo profilo definito. Sotto a tutto stanno i valori predefiniti.
+ */
 export function profiloAnno(profili, anno) {
-  const anni = Object.keys(profili || {}).map(Number).filter((a) => a <= anno).sort((a, b) => a - b);
-  const base = anni.length ? profili[anni[anni.length - 1]] : {};
+  const tutti = Object.keys(profili || {}).map(Number).sort((a, b) => a - b);
+  const anni = tutti.filter((a) => a <= anno);
+  const scelto = anni.length ? anni[anni.length - 1] : tutti[0];
+  const base = scelto === undefined ? {} : profili[scelto];
   return {
     ...PROFILO_PREDEFINITO,
     ...base,
@@ -34,6 +39,19 @@ function controllaRegime(profilo) {
   if (profilo.regime !== 'forfettario') {
     throw new Error(`Regime "${profilo.regime}" non ancora calcolato: per ora c'è solo il forfettario.`);
   }
+}
+
+/**
+ * Primo anno di attività: il più vecchio tra i profili scelti, le fatture e i versamenti.
+ * Prima di quell'anno non c'è niente da calcolare, nemmeno i contributi minimi.
+ */
+export function primoAnnoAttivo(dati) {
+  const anni = [
+    ...Object.keys(dati.profili || {}).map(Number),
+    ...(dati.fatture || []).map((f) => f.incassata || f.emessa).filter(Boolean).map(annoDi),
+    ...(dati.versamenti || []).map((v) => v.annoRif),
+  ].filter((a) => Number.isFinite(a));
+  return anni.length ? Math.min(...anni) : Infinity;
 }
 
 /** Fatture incassate nell'anno. Una fattura senza data di incasso non è ancora reddito. */
@@ -92,7 +110,8 @@ export function calcolaAnno(anno, dati) {
     g.redditoNetto += f.importo * coefficiente(coeffId);
     gruppi.set(cassa, g);
   }
-  if (!gruppi.size) gruppi.set(profilo.cassa, { lordo: 0, redditoNetto: 0 });
+  // Un anno di attività senza incassi deve comunque i contributi minimi; un anno prima dell'inizio no.
+  if (!gruppi.size && anno >= primoAnnoAttivo(dati)) gruppi.set(profilo.cassa, { lordo: 0, redditoNetto: 0 });
 
   const lordo = somma(incassi, (f) => f.importo);
   const redditoNetto = somma([...gruppi.values()], (g) => g.redditoNetto);

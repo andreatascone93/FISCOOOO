@@ -129,10 +129,14 @@ export function scadenze(annoVersamento, dati, oggi) {
     const assorbito = !accontiRegistrati.length && giaVersato >= enpap.totale - 0.005;
     if (!assorbito) voci.push(acconto);
     const acc = accontiConsiderati([acconto], accontiRegistrati, oggi);
-    voci.push({
-      tipo: 'previdenza-saldo', cassa: 'enpap', annoRif: P - 1, etichetta: 'Saldo ENPAP',
-      data: primoFeriale(data(P, ENPAP.saldo.mese, ENPAP.saldo.giorno)), importo: euro(enpap.totale - acc),
-    });
+    const saldo = euro(enpap.totale - acc);
+    // Se l'acconto copre già tutto (capita con i minimi) non resta nessun saldo da mostrare.
+    if (saldo !== 0 || saldiRegistrati.length) {
+      voci.push({
+        tipo: 'previdenza-saldo', cassa: 'enpap', annoRif: P - 1, etichetta: saldo < 0 ? 'Credito ENPAP' : 'Saldo ENPAP',
+        data: primoFeriale(data(P, ENPAP.saldo.mese, ENPAP.saldo.giorno)), importo: saldo, credito: saldo < 0 && !saldiRegistrati.length,
+      });
+    }
   }
 
   // Cassa personalizzata: un solo versamento a saldo, alla scadenza di giugno.
@@ -164,6 +168,7 @@ export function scadenze(annoVersamento, dati, oggi) {
       importoPrevisto: v.importo,
       importo: pagamento ? pagamento.importo : v.importo,
       pagataIl: pagamento ? pagamento.data : undefined,
+      versamento: pagamento ? pagamento.id : undefined,
       giorniMancanti: giorniTra(oggi, v.data),
     };
   });

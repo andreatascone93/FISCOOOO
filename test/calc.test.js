@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calcolaAnno, quotaPer100, quotaTeoricaPer100, profiloAnno } from '../src/engine/index.js';
+import { calcolaAnno, quotaPer100, quotaTeoricaPer100, profiloAnno, primoAnnoAttivo } from '../src/engine/index.js';
 
 // Tutti i dati dei test sono inventati.
 const enpap2026 = { 2026: { cassa: 'enpap', coefficiente: 'professionali', aliquota: 0.05 } };
@@ -96,4 +96,17 @@ test('quota da accantonare su 100 € in più', () => {
 
 test('il regime ordinario è dichiarato come non ancora calcolato', () => {
   assert.throws(() => calcolaAnno(2026, { profili: { 2026: { regime: 'ordinario' } }, fatture: [] }), /non ancora calcolato/);
+});
+
+test('prima dell\'inizio dell\'attività non si deve niente, nemmeno i minimi', () => {
+  const dati = { profili: enpap2026, fatture: [{ importo: 1000, incassata: '2026-03-01' }] };
+  assert.equal(primoAnnoAttivo(dati), 2026);
+  assert.equal(calcolaAnno(2025, dati).totaleDovuto, 0);
+  assert.equal(calcolaAnno(2027, dati).previdenzaDovuta, 856 + 66 + 130);
+  assert.equal(calcolaAnno(2026, { profili: {}, fatture: [] }).totaleDovuto, 0);
+  // una fattura più vecchia del primo profilo anticipa l'inizio e usa le regole del primo profilo
+  const prima = { profili: { 2026: { cassa: 'gestione-separata', coefficiente: 'altre' } }, fatture: [{ importo: 1000, incassata: '2025-05-01' }] };
+  assert.equal(primoAnnoAttivo(prima), 2025);
+  assert.equal(profiloAnno(prima.profili, 2025).cassa, 'gestione-separata');
+  assert.equal(calcolaAnno(2025, prima).previdenzaDovuta, 174.67);
 });

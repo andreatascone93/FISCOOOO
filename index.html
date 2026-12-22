@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FISCOOOO</title>
+<meta name="claude:search" content="FISCOOOO è un gestionale fiscale personale per chi lavora in regime forfettario. Si registrano fatture, versamenti, spese ricorrenti e movimenti delle carte; la pagina calcola quanto mettere da parte, le scadenze con l'anno a cui si riferiscono e la cassa del mese. Ha una veste horror elegante, nera con rosso e oro, con illustrazioni animate e tarocchi per le carte. Tax tracker, registro dei tributi, budget mensile.">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="src/styles/cripta.css">
+</head>
+<body>
+<div id="app" class="fx">
+<div class="glow" data-glow aria-hidden="true"></div>
+<div data-sez="volo" aria-hidden="true"></div>
+<div data-sez="strisce"></div>
+<main class="pagina">
+<div data-sez="testata" style="display: contents"></div>
+<div data-sez="benvenuto" style="display: contents"></div>
+<div data-sez="tributo" style="display: contents"></div>
+<div data-sez="motto" style="display: contents"></div>
+<div class="coppia">
+<div data-sez="scadenze" style="display: contents"></div>
+<div data-sez="cassa" style="display: contents"></div>
+</div>
+<div data-sez="carte" style="display: contents"></div>
+<div class="coppia">
+<div data-sez="fatture" style="display: contents"></div>
+<div data-sez="patto" style="display: contents"></div>
+</div>
+<div data-sez="piede" style="display: contents"></div>
+</main>
+</div>
+<div id="finestre"></div>
+<noscript><p style="padding: 40px; color: #EDE6DA; background: #0C0A0B">FISCOOOO ha bisogno di JavaScript per fare i conti.</p></noscript>
+<script type="module" src="src/app/main.js"></script>
+</body>
+</html>

@@ -94,3 +94,14 @@ test('Gestione Separata: saldo e due acconti dell\'80%', () => {
     ['2027-11-30', 'II acconto Gestione Separata', 2027, 1626.77],
   ]);
 });
+
+test('nessun saldo ENPAP a zero quando l\'acconto copre già il dovuto, e niente debiti fantasma per l\'anno prima dell\'inizio', () => {
+  const dati = {
+    profili: { 2026: { cassa: 'enpap', coefficiente: 'professionali', aliquota: 0.05 } },
+    fatture: [conLordo(2026, 1000)],
+    versamenti: [{ data: '2027-03-01', tipo: 'previdenza-acconto', cassa: 'enpap', annoRif: 2026, importo: 1052 }],
+  };
+  assert.deepEqual(scadenze(2026, dati, '2026-12-22'), []);
+  const voci = scadenze(2027, dati, '2027-03-10');
+  assert.deepEqual(voci.filter((v) => v.cassa === 'enpap').map((v) => [v.etichetta, v.stato]), [['Acconto ENPAP', 'pagata']]);
+});

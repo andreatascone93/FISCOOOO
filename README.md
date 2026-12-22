@@ -1,0 +1,59 @@
+# FISCOOOO
+
+Gestionale fiscale personale per chi lavora con partita IVA in regime forfettario.
+Dice quanto mettere da parte su ogni incasso, quando si paga e per quale anno, e
+tiene la cassa del mese con le uscite ricorrenti e le carte. La veste è la Cripta:
+horror elegante, numeri sempre leggibili.
+
+## Cosa fa
+
+- **Il tributo**: imposta sostitutiva (5% o 15%), coefficiente di redditività,
+  contributi (ENPAP, Gestione Separata INPS, altra cassa o nessuna), principio di
+  cassa, deduzione dei contributi versati nell'anno.
+- **Le scadenze**: saldo e acconti con le date di legge (metodo storico o
+  previsionale), codici tributo F24, anno di riferimento di ogni versamento.
+- **La cassa del mese**: entrate, eventi ricorrenti (affitti, abbonamenti, rate
+  con numero di rate), altre uscite, quota da tenere per il fisco, ciò che resta.
+- **Le carte**: ogni conto o carta ha il suo arcano e il suo budget. Gli estratti
+  conto in CSV si importano e i movimenti vengono riconosciuti da soli: giroconti,
+  tributi, ricorrenti, incassi di fatture.
+- **Il patto**: le regole fiscali anno per anno. Si sceglie, non si spiega.
+
+## Dove stanno i dati
+
+In questo repository non c'è nessun dato personale, e non deve entrarci.
+I dati d'esempio sono inventati.
+
+- Pubblicata come pagina privata, l'app salva il registro nell'archivio privato
+  di chi la apre.
+- Aperta altrove, salva nel browser (`localStorage`).
+- Dal patto si può esportare e importare tutto il registro in un file.
+
+## Com'è fatta
+
+Nessuna dipendenza e nessuna compilazione: HTML, CSS e moduli JavaScript.
+
+```
+index.html
+src/engine/   calcoli puri: regole, imposta, scadenze, cassa, lettura CSV, abbinamento
+src/app/      schermate, finestre, archivio, illustrazioni
+src/styles/   la Cripta
+test/         prove del motore
+```
+
+Le regole dell'anno (aliquote, minimi, scadenze, proroghe) stanno in
+`src/engine/rules.js`: è l'unico file da aggiornare quando cambia la legge.
+
+## Provarla
+
+```
+python3 -m http.server 8765    # poi http://127.0.0.1:8765
+npm test                       # node --test, Node 20 o successivo
+```
+
+## Limiti
+
+- Il regime ordinario non è calcolato.
+- Il collegamento diretto con la banca non c'è ancora: i movimenti entrano da file.
+- Le cifre sono calcoli, non una dichiarazione: prima di versare vale sempre il
+  controllo del commercialista.

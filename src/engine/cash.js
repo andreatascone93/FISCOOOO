@@ -1,4 +1,4 @@
-// Cassa mensile: ciò che entra, gli eventi ricorrenti e le scadenze fiscali, mese per mese.
+// Cassa mensile: ciò che entra, gli eventi ricorrenti, i movimenti delle carte e la quota per il fisco.
 
 import { annoDi, data, euro, meseDi, somma } from './util.js';
 
@@ -10,9 +10,13 @@ function indiceDaIso(annoMese) {
   return indiceMese(Number(annoMese.slice(0, 4)), Number(annoMese.slice(5, 7)));
 }
 
+export function annoMese(anno, mese) {
+  return `${anno}-${String(mese).padStart(2, '0')}`;
+}
+
 /**
  * Un evento ricorrente cade nel mese?
- * evento: { etichetta, importo, giorno, dal: 'AAAA-MM', al?: 'AAAA-MM', ogniMesi?: 1, rate?: n }
+ * evento: { etichetta, importo, giorno, dal: 'AAAA-MM', al?: 'AAAA-MM', ogniMesi?: 1, rate?: n, conto? }
  * Con "rate" l'evento finisce da solo dopo n addebiti (un finanziamento).
  */
 export function cadeNelMese(evento, anno, mese) {
@@ -32,36 +36,93 @@ export function rateRimaste(evento, anno, mese) {
   return Math.max(0, evento.rate - Math.max(0, fatte));
 }
 
+/** Mese a cui un movimento appartiene: quello della ricorrenza che paga, se abbinato, altrimenti il suo. */
+function meseDiCompetenza(movimento) {
+  return movimento.competenza || movimento.data.slice(0, 7);
+}
+
 /**
  * Fotografia di un mese.
- * @param {{fatture, ricorrenti, movimenti, scadenze}} dati scadenze = voci già calcolate per quell'anno
+ *
+ * Un movimento abbinato a un evento ricorrente prende il posto dell'importo previsto;
+ * uno abbinato a una fattura non si somma due volte alle entrate; i giroconti (ricariche,
+ * saldo della carta) e i pagamenti di tributi non contano tra le altre uscite.
+ *
+ * @param {{fatture, ricorrenti, movimenti, scadenze, quota}} dati
+ *   scadenze = voci già calcolate per quell'anno; quota = funzione (fattura) => euro da accantonare
  */
 export function cassaMese(anno, mese, dati) {
+  const chiave = annoMese(anno, mese);
   const nelMese = (iso) => annoDi(iso) === anno && meseDi(iso) === mese;
-  const entrate = (dati.fatture || [])
-    .filter((f) => f.incassata && nelMese(f.incassata))
-    .map((f) => ({ data: f.incassata, etichetta: f.numero ? `Fattura ${f.numero}` : 'Incasso', importo: f.importo }));
+  const movimenti = dati.movimenti || [];
+
+  const fattureDelMese = (dati.fatture || []).filter((f) => f.incassata && nelMese(f.incassata));
+  const entrate = [
+    ...fattureDelMese.map((f) => ({ data: f.incassata, etichetta: f.numero ? `Fattura ${f.numero}` : 'Incasso', importo: f.importo, fattura: f.id })),
+    ...movimenti
+      .filter((m) => m.importo > 0 && nelMese(m.data) && !m.fattura && !m.giroconto)
+      .map((m) => ({ data: m.data, etichetta: m.descrizione || m.etichetta || 'Entrata', importo: m.importo, movimento: m.id, conto: m.conto })),
+  ].sort((a, b) => a.data.localeCompare(b.data));
+
   const ricorrenti = (dati.ricorrenti || [])
     .filter((e) => cadeNelMese(e, anno, mese))
-    .map((e) => ({ data: data(anno, mese, e.giorno || 1), etichetta: e.etichetta, importo: -Math.abs(e.importo), conto: e.conto, rateRimaste: rateRimaste(e, anno, mese) }))
-    .sort((a, b) => a.data.localeCompare(b.data));
-  const tributi = (dati.scadenze || [])
-    .filter((s) => nelMese(s.pagataIl || s.data))
-    .map((s) => ({ data: s.pagataIl || s.data, etichetta: `${s.etichetta} ${s.annoRif}`, importo: -s.importo, annoRif: s.annoRif, stato: s.stato }));
-  const altri = (dati.movimenti || []).filter((m) => nelMese(m.data));
+    .map((e) => {
+      const addebiti = movimenti.filter((m) => m.ricorrente && m.ricorrente === e.id && meseDiCompetenza(m) === chiave);
+      const previsto = -Math.abs(e.importo);
+      return {
+        evento: e.id,
+        data: addebiti.length ? addebiti[0].data : data(anno, mese, e.giorno || 1),
+        giorno: e.giorno || 1,
+        etichetta: e.etichetta,
+        conto: e.conto,
+        previsto,
+        importo: addebiti.length ? euro(somma(addebiti, (m) => m.importo)) : previsto,
+        stato: addebiti.length ? 'addebitato' : 'previsto',
+        rateRimaste: rateRimaste(e, anno, mese),
+      };
+    })
+    .sort((a, b) => a.giorno - b.giorno);
 
-  const totEntrate = somma(entrate, (x) => x.importo) + somma(altri.filter((m) => m.importo > 0), (m) => m.importo);
+  const altreUscite = movimenti
+    .filter((m) => m.importo < 0 && nelMese(m.data) && !m.ricorrente && !m.giroconto && !m.tributo)
+    .map((m) => ({ data: m.data, etichetta: m.descrizione || m.etichetta || 'Uscita', importo: m.importo, movimento: m.id, conto: m.conto }))
+    .sort((a, b) => a.data.localeCompare(b.data));
+
+  const tributi = (dati.scadenze || [])
+    .filter((s) => s.stato !== 'credito' && nelMese(s.pagataIl || s.data))
+    .map((s) => ({ data: s.pagataIl || s.data, etichetta: `${s.etichetta} ${s.annoRif}`, importo: -s.importo, annoRif: s.annoRif, stato: s.stato }));
+
+  const quotaFisco = typeof dati.quota === 'function' ? euro(somma(fattureDelMese, (f) => dati.quota(f))) : 0;
+  const totEntrate = somma(entrate, (x) => x.importo);
   const totRicorrenti = somma(ricorrenti, (x) => x.importo);
+  const totAltre = somma(altreUscite, (x) => x.importo);
   const totTributi = somma(tributi, (x) => x.importo);
-  const totAltreUscite = somma(altri.filter((m) => m.importo < 0), (m) => m.importo);
   return {
-    anno, mese, entrate, ricorrenti, tributi, altri,
+    anno, mese, entrate, ricorrenti, altreUscite, tributi,
     totaleEntrate: euro(totEntrate),
     totaleRicorrenti: euro(totRicorrenti),
+    totaleAltreUscite: euro(totAltre),
     totaleTributi: euro(totTributi),
-    totaleAltreUscite: euro(totAltreUscite),
-    saldo: euro(totEntrate + totRicorrenti + totTributi + totAltreUscite),
+    quotaFisco,
+    // Ciò che resta libero dopo aver messo da parte la quota per il fisco: i tributi si pagano con quella.
+    sopravvive: euro(totEntrate + totRicorrenti + totAltre - quotaFisco),
+    // Movimento reale di liquidità del mese, con i tributi che escono davvero.
+    saldo: euro(totEntrate + totRicorrenti + totAltre + totTributi),
   };
+}
+
+/** Quanto è uscito da ogni conto o carta nel mese: ricorrenti (previsti o addebitati) più le altre uscite. */
+export function spesePerConto(fotografia) {
+  const per = {};
+  const aggiungi = (conto, importo, campo) => {
+    const k = conto || '';
+    per[k] = per[k] || { fisse: 0, variabili: 0, totale: 0 };
+    per[k][campo] = euro(per[k][campo] + Math.abs(importo));
+    per[k].totale = euro(per[k].totale + Math.abs(importo));
+  };
+  for (const r of fotografia.ricorrenti) aggiungi(r.conto, r.importo, 'fisse');
+  for (const u of fotografia.altreUscite) aggiungi(u.conto, u.importo, 'variabili');
+  return per;
 }
 
 /** Proiezione su più mesi, con il saldo che si accumula a partire da quello iniziale. */

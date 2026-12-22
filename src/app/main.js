@@ -1,0 +1,215 @@
+// Avvio del registro: apre l'archivio, disegna le pagine e ascolta ciò che viene premuto.
+
+import { profiloAnno } from '../engine/index.js';
+import { apriArchivio, archivioEffimero } from './archivio.js';
+import { leggi } from './conti.js';
+import { registroEsempio } from './esempio.js';
+import { esc, numeroDaCampo, oggiIso } from './formati.js';
+import * as disegni from './disegni.js';
+import * as viste from './viste.js';
+import * as finestre from './finestre.js';
+import { accendi, contaAllaRovescia, evoca } from './effetti.js';
+
+const app = document.getElementById('app');
+const pezzi = Object.fromEntries([...app.querySelectorAll('[data-sez]')].map((el) => [el.dataset.sez, el]));
+const disegnato = {};
+const SEZIONI = ['tributo', 'scadenze', 'cassa', 'carte', 'fatture', 'patto'];
+
+const adesso = new Date();
+const vista = {
+  anno: adesso.getFullYear(),
+  mese: { anno: adesso.getFullYear(), mese: adesso.getMonth() + 1 },
+  qui: SEZIONI.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'tributo',
+  messaggio: null,
+};
+let archivio = null;
+let archivioVero = null;
+let ultima = null;
+let inSospeso = false;
+let nato = false;
+
+const contesto = {
+  get archivio() { return archivio; },
+  get vista() { return vista; },
+  get oggi() { return oggiIso(); },
+  avvisa(testo) {
+    vista.messaggio = testo;
+    disegna();
+    setTimeout(() => { if (vista.messaggio === testo) { vista.messaggio = null; disegna(); } }, 7000);
+  },
+};
+
+function staScrivendo(el) {
+  const attivo = document.activeElement;
+  return attivo && el.contains(attivo) && /^(INPUT|SELECT|TEXTAREA)$/.test(attivo.tagName);
+}
+
+/** Mette l'HTML in una sezione solo se è cambiato, e mai mentre lì dentro si sta scrivendo. */
+function metti(nome, html) {
+  const el = pezzi[nome];
+  if (!el || disegnato[nome] === html) return;
+  if (staScrivendo(el)) { inSospeso = true; return; }
+  const attivo = document.activeElement;
+  let ritrova = null;
+  if (attivo && el.contains(attivo) && attivo.dataset && attivo.dataset.azione) {
+    ritrova = `[data-azione="${attivo.dataset.azione}"]${['campo', 'valore', 'id', 'passo', 'dove'].filter((k) => attivo.dataset[k] !== undefined).map((k) => `[data-${k}="${CSS.escape(attivo.dataset[k])}"]`).join('')}`;
+  }
+  disegnato[nome] = html;
+  el.innerHTML = html;
+  if (ritrova) { const stesso = el.querySelector(ritrova); if (stesso) stesso.focus({ preventScroll: true }); }
+}
+
+function registroVuoto(r) {
+  return !r.fatture.length && !r.versamenti.length && !r.ricorrenti.length && !r.conti.length && !r.movimenti.length && !Object.keys(r.profili).length;
+}
+
+function disegna() {
+  if (!archivio) return;
+  inSospeso = false;
+  try {
+    const inEsempio = archivio.stato.tipo === 'esempio';
+    const avviso = vista.messaggio ? `<div class="striscia calma" role="status">${esc(vista.messaggio)}</div>` : '';
+    metti('strisce', viste.strisce(archivio, inEsempio) + avviso);
+    if (!archivio.stato.pronto) {
+      metti('testata', viste.soglia());
+      for (const nome of ['benvenuto', 'motto', 'piede', ...SEZIONI]) metti(nome, '');
+      return;
+    }
+    const registro = archivio.registro;
+    const v = leggi(registro, vista, oggiIso());
+    ultima = v;
+    metti('testata', viste.testata(v, vista.qui));
+    metti('benvenuto', registroVuoto(registro) ? viste.benvenuto() : '');
+    metti('tributo', viste.tributo(v));
+    metti('motto', viste.motto());
+    metti('scadenze', viste.scadenze(v));
+    metti('cassa', viste.cassa(v));
+    metti('carte', viste.carte(v, registro));
+    metti('fatture', viste.fatture(v));
+    metti('patto', viste.patto(v, registro, archivio));
+    metti('piede', viste.piede(archivio));
+    if (!nato) {
+      nato = true;
+      app.classList.add('nascita');
+      setTimeout(() => evoca(app), 80);
+      setTimeout(() => app.classList.remove('nascita'), 3600);
+      if (location.hash.length > 1) setTimeout(() => vai(location.hash.slice(1), false), 120);
+    }
+  } catch (errore) {
+    console.error(errore);
+    metti('strisce', `<div class="striscia" role="alert">Qualcosa si è rotto nel disegnare il registro: ${esc(errore.message)}</div>`);
+  }
+}
+
+function vai(dove, dolce = true) {
+  const el = document.getElementById(dove);
+  if (!el) return;
+  el.scrollIntoView({ behavior: dolce ? 'smooth' : 'auto', block: 'start' });
+  if (SEZIONI.includes(dove)) {
+    vista.qui = dove;
+    try { history.replaceState(null, '', `#${dove}`); } catch (errore) { /* l'indirizzo resta com'è */ }
+    disegna();
+  }
+}
+
+/** Una scelta nel patto: scrive le regole dell'anno che si sta guardando. */
+function cambiaPatto(campo, valore) {
+  const registro = archivio.registro;
+  const p = profiloAnno(registro.profili, vista.anno);
+  const proprie = Object.prototype.hasOwnProperty.call(registro.profili, vista.anno);
+  const nuovo = {
+    regime: 'forfettario', aliquota: p.aliquota, coefficiente: p.coefficiente, cassa: p.cassa, metodoAcconti: p.metodoAcconti,
+    enpap: { ...p.enpap }, gestioneSeparata: { ...p.gestioneSeparata }, personalizzata: { ...p.personalizzata },
+    previsionale: proprie ? { ...p.previsionale } : {},
+  };
+  const cifra = () => Math.max(0, numeroDaCampo(valore) ?? 0);
+  if (campo === 'regime') nuovo.aliquota = valore === 'forfettario-15' ? 0.15 : 0.05;
+  else if (campo === 'coefficiente') nuovo.coefficiente = valore;
+  else if (campo === 'cassa') nuovo.cassa = valore;
+  else if (campo === 'acconti') nuovo.metodoAcconti = valore;
+  else if (campo === 'enpap-aliquota') nuovo.enpap.aliquotaSoggettivo = Number(valore);
+  else if (campo === 'enpap-riduzione') nuovo.enpap.riduzione = valore;
+  else if (campo === 'gs-altra') nuovo.gestioneSeparata.altraCassa = Boolean(valore);
+  else if (campo === 'altra-reddito') nuovo.personalizzata.aliquotaReddito = cifra() / 100;
+  else if (campo === 'altra-lordo') nuovo.personalizzata.aliquotaLordo = cifra() / 100;
+  else if (campo === 'altra-fisso') nuovo.personalizzata.fisso = cifra();
+  else if (campo === 'altra-minimo') nuovo.personalizzata.minimo = cifra();
+  else if (campo === 'previsione') {
+    const n = numeroDaCampo(valore);
+    if (n === null || n < 0) delete nuovo.previsionale.imposta; else nuovo.previsionale.imposta = n;
+  } else return;
+  archivio.salvaProfilo(vista.anno, nuovo).catch(() => {});
+}
+
+const azioni = {
+  evoca: () => evoca(app),
+  anno: (d) => { vista.anno += Number(d.passo); disegna(); evoca(app); },
+  mese: (d) => {
+    const i = vista.mese.anno * 12 + (vista.mese.mese - 1) + Number(d.passo);
+    vista.mese = { anno: Math.floor(i / 12), mese: (i % 12) + 1 };
+    disegna();
+  },
+  vai: (d) => vai(d.dove),
+  fattura: (d) => finestre.apriFattura(contesto, d.id),
+  paga: (d) => { const scadenza = ultima && ultima.scadenze && ultima.scadenze[Number(d.i)]; if (scadenza) finestre.apriVersamento(contesto, { scadenza }); },
+  versamento: (d) => finestre.apriVersamento(contesto, { id: d.id }),
+  ricorrente: (d) => finestre.apriRicorrente(contesto, d.id),
+  movimento: (d) => finestre.apriMovimento(contesto, d.id),
+  conto: (d) => finestre.apriConto(contesto, d.id),
+  importa: () => finestre.apriImporta(contesto),
+  esporta: () => finestre.apriEsporta(contesto),
+  'importa-registro': () => finestre.apriImportaRegistro(contesto),
+  svuota: () => finestre.apriSvuota(contesto),
+  patto: (d) => cambiaPatto(d.campo, d.valore),
+  'patto-eredita': () => archivio.eliminaProfilo(vista.anno).catch(() => {}),
+  esempio: () => {
+    archivioVero = archivioVero || archivio;
+    archivio = archivioEffimero(registroEsempio(new Date().getFullYear()), disegna);
+    disegna();
+    evoca(app);
+  },
+  'esempio-esci': () => { if (archivioVero) { archivio = archivioVero; archivioVero = null; disegna(); evoca(app); } },
+  'errore-chiudi': () => { archivio.stato.errore = null; disegna(); },
+};
+
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-azione]');
+  if (!el || el.disabled) return;
+  const azione = azioni[el.dataset.azione];
+  if (!azione) return;
+  if (el.tagName === 'A') e.preventDefault();
+  azione(el.dataset, el);
+});
+app.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-patto]');
+  if (el) cambiaPatto(el.dataset.patto, el.type === 'checkbox' ? el.checked : el.value);
+});
+app.addEventListener('focusout', () => { if (inSospeso) setTimeout(disegna, 0); });
+addEventListener('hashchange', () => { const dove = location.hash.slice(1); if (SEZIONI.includes(dove) && dove !== vista.qui) vai(dove); });
+
+async function avvia(caldo = {}) {
+  if (Number.isInteger(caldo.anno)) vista.anno = caldo.anno;
+  if (caldo.mese && Number.isInteger(caldo.mese.anno) && Number.isInteger(caldo.mese.mese)) vista.mese = caldo.mese;
+  pezzi.volo.innerHTML = disegni.pipistrelli() + disegni.filtroSangue();
+  finestre.preparaFinestre(document.getElementById('finestre'));
+  accendi(app);
+  contaAllaRovescia(app);
+  // Finché l'archivio non risponde si vede la soglia, non una pagina di zeri.
+  archivio = { registro: null, stato: { tipo: 'attesa', pronto: false } };
+  disegna();
+  archivio = await apriArchivio(disegna);
+  disegna();
+  if (caldo.bozza) {
+    const quandoPronto = setInterval(() => {
+      if (!archivio.stato.pronto) return;
+      clearInterval(quandoPronto);
+      finestre.riapri(contesto, caldo.bozza);
+    }, 150);
+  }
+}
+
+// Se la pagina viene aggiornata mentre è aperta, l'anno, il mese e ciò che si stava scrivendo non si perdono.
+const caldo = globalThis.claude && globalThis.claude.hot;
+if (caldo && caldo.snapshot) caldo.snapshot(() => ({ anno: vista.anno, mese: vista.mese, bozza: finestre.bozza() }));
+if (caldo && caldo.ready) caldo.ready((dati) => avvia(dati || {}));
+else avvia((caldo && caldo.data) || {});
