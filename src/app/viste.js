@@ -106,7 +106,7 @@ ${contoVocePerVoce(v)}
 </div>
 <div class="tessere">
 ${tessera(`Incassato nel ${v.anno}`, c.lordo)}
-${tessera(`Imponibile${v.coefficiente ? ` · coefficiente ${percento(v.coefficiente)}%` : ' · coefficienti misti'}`, c.imponibile)}
+${tessera(`Imponibile${v.coefficiente ? ` · ${percento(v.coefficiente)}%` : ' · coefficienti misti'}, tolti i contributi`, c.imponibile)}
 ${tessera('Ciò che resta a te', c.netto, true)}
 </div>
 </section>`;
