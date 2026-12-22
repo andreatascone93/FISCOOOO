@@ -9,6 +9,7 @@ import * as disegni from './disegni.js';
 import * as viste from './viste.js';
 import * as finestre from './finestre.js';
 import { accendi, contaAllaRovescia, evoca } from './effetti.js';
+import { apriApp, installa, preparaScrivania, scrivania, segnaScadenza } from './scrivania.js';
 
 const app = document.getElementById('app');
 const pezzi = Object.fromEntries([...app.querySelectorAll('[data-sez]')].map((el) => [el.dataset.sez, el]));
@@ -78,8 +79,10 @@ function disegna() {
     const registro = archivio.registro;
     const v = leggi(registro, vista, oggiIso());
     ultima = v;
-    metti('testata', viste.testata(v, vista.qui));
-    metti('benvenuto', registroVuoto(registro) ? viste.benvenuto() : '');
+    metti('testata', viste.testata(v, vista.qui, scrivania.invito));
+    if (!inEsempio && vista.anno === Number(oggiIso().slice(0, 4))) segnaScadenza(v.scadenze || []);
+    // Finché l'archivio non ha confermato, un registro senza voci non è ancora un registro vuoto.
+    metti('benvenuto', registroVuoto(registro) && archivio.stato.confermato !== false ? viste.benvenuto() : '');
     metti('tributo', viste.tributo(v));
     metti('motto', viste.motto());
     metti('scadenze', viste.scadenze(v));
@@ -170,7 +173,29 @@ const azioni = {
   },
   'esempio-esci': () => { if (archivioVero) { archivio = archivioVero; archivioVero = null; disegna(); evoca(app); } },
   'errore-chiudi': () => { archivio.stato.errore = null; disegna(); },
+  // Vanno chiamate qui, dentro il clic: Claude installa e apre l'app solo su un gesto di chi guarda.
+  'app-installa': () => {
+    installa().then((esito) => {
+      if (esito === 'installed') contesto.avvisa("L'app si sta installando: tra poco la trovi tra le tue applicazioni.");
+      else if (esito !== 'cancelled') contesto.avvisa("Da qui non riesco a installarla. Nell'app di Claude per computer apri il menu di questa pagina e scegli di installarla come app.");
+    }).catch(() => contesto.avvisa("Da qui non riesco a installarla. Nell'app di Claude per computer apri il menu di questa pagina e scegli di installarla come app."));
+  },
+  'app-apri': () => { apriApp().catch(() => {}); },
 };
+
+/** I comandi del menu dell'app installata. Non fanno niente finché il registro non è aperto. */
+const seAperto = (azione) => () => { if (archivio && archivio.stato.pronto && archivio.registro) azione(); };
+const comandi = {
+  fattura: seAperto(() => finestre.apriFattura(contesto)),
+  movimento: seAperto(() => finestre.apriMovimento(contesto)),
+  ricorrente: seAperto(() => finestre.apriRicorrente(contesto)),
+  versamento: seAperto(() => finestre.apriVersamento(contesto, {})),
+  importa: seAperto(() => { if (archivio.registro.conti.length) finestre.apriImporta(contesto); else contesto.avvisa('Prima aggiungi una carta o un conto: i movimenti hanno bisogno di un arcano sotto cui stare.'); }),
+  esporta: seAperto(() => finestre.apriEsporta(contesto)),
+  'anno-prima': seAperto(() => azioni.anno({ passo: -1 })),
+  'anno-dopo': seAperto(() => azioni.anno({ passo: 1 })),
+};
+for (const nome of SEZIONI) comandi[nome] = seAperto(() => vai(nome));
 
 app.addEventListener('click', (e) => {
   const el = e.target.closest('[data-azione]');
@@ -194,6 +219,8 @@ async function avvia(caldo = {}) {
   finestre.preparaFinestre(document.getElementById('finestre'));
   accendi(app);
   contaAllaRovescia(app);
+  // L'app da scrivania si prepara per conto suo: fuori dall'app di Claude può non rispondere per un pezzo.
+  preparaScrivania({ alCambio: disegna, comandi }).catch(() => {});
   // Finché l'archivio non risponde si vede la soglia, non una pagina di zeri.
   archivio = { registro: null, stato: { tipo: 'attesa', pronto: false } };
   disegna();

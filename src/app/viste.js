@@ -11,7 +11,7 @@ const NUMERI = ['Nessun arcano', 'Un arcano, un modo', 'Due arcani, due modi', '
 
 const euroSegno = (n) => `${n < 0 ? '− ' : ''}€ <span data-up>${soldi(Math.abs(n))}</span>`;
 
-export function testata(v, qui) {
+export function testata(v, qui, invito = null) {
   return `<header class="testata p">
 <div class="marchio">
 <button type="button" class="occhio" data-azione="evoca" aria-label="L'occhio del fisco: evoca di nuovo le cifre">${disegni.occhio()}</button>
@@ -23,6 +23,7 @@ export function testata(v, qui) {
 </div>
 <nav class="indice" aria-label="Sezioni">
 ${SEZIONI.map(([id, nome]) => `<a href="#${id}" data-azione="vai" data-dove="${id}"${id === qui ? ' class="attiva" aria-current="true"' : ''}>${nome}</a>`).join('\n')}
+${invito ? `<button type="button" class="btn piccolo" data-azione="${invito === 'installata' ? 'app-apri' : 'app-installa'}">${invito === 'installata' ? "Apri l'app" : 'Installa come app'}</button>` : ''}
 </nav>
 </header>`;
 }

@@ -48,6 +48,10 @@ h1, h2, h3, p { margin: 0; }
 .indice { display: flex; flex-wrap: wrap; gap: 6px 26px; font-family: var(--serif); font-size: 20px; }
 .indice a { text-decoration: none; padding: 12px 0; color: var(--mute); border-bottom: 1px solid transparent; }
 .indice a.attiva { color: var(--ink); border-bottom-color: var(--acc); }
+.indice { align-items: center; }
+.indice .btn { border-color: var(--gold); color: var(--gold); }
+/* Dentro l'app installata sul Mac la barra del titolo è nascosta: la pagina lascia posto ai tre bottoni della finestra. */
+html.app-mac .pagina { padding-top: 54px; }
 
 /* Pannelli */
 .pannello { background: var(--pan); border: 1px solid var(--line); padding: 28px 30px; min-width: 0; }
