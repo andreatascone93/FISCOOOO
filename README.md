@@ -12,12 +12,23 @@ horror elegante, numeri sempre leggibili.
   cassa, deduzione dei contributi versati nell'anno.
 - **Le scadenze**: saldo e acconti con le date di legge (metodo storico o
   previsionale), codici tributo F24, anno di riferimento di ogni versamento.
-- **La cassa del mese**: entrate, eventi ricorrenti (affitti, abbonamenti, rate
-  con numero di rate), altre uscite, quota da tenere per il fisco, ciò che resta.
+  Per l'anno di iscrizione all'ENPAP non c'è acconto: tutto a saldo. Un acconto
+  mai versato non si conta due volte: quando arriva il saldo, è il saldo a chiederlo.
+  Ciò che è stato versato resta scritto anche se non corrisponde a una scadenza prevista.
+- **La cassa del mese**: entrate, eventi ricorrenti (affitti, abbonamenti), rate
+  dei finanziamenti, altre uscite, quota da tenere per il fisco, ciò che resta.
+- **Le catene**: i finanziamenti. Si scrivono importo finanziato, numero di rate e
+  rata; l'app conta rate pagate, residuo, costo, tasso effettivo e mese dell'ultima rata.
 - **Le carte**: ogni conto o carta ha il suo arcano e il suo budget. Gli estratti
   conto in CSV si importano e i movimenti vengono riconosciuti da soli: giroconti,
   tributi, ricorrenti, incassi di fatture.
 - **Il patto**: le regole fiscali anno per anno. Si sceglie, non si spiega.
+  Con l'anno di apertura della partita IVA e quello di iscrizione alla cassa l'app
+  sa in che anno ci si trova: il 5% finisce da solo dopo il quinto anno, il minimo
+  ENPAP ridotto dopo il terzo.
+- **L'app**: dall'app di Claude per computer la pagina si installa come applicazione, con
+  finestra, icona e menu suoi; sull'icona compaiono i giorni alla prossima scadenza quando
+  sono trenta o meno.
 
 ## Dove stanno i dati
 
@@ -36,7 +47,7 @@ Nessuna dipendenza e nessuna compilazione: HTML, CSS e moduli JavaScript.
 ```
 index.html
 src/engine/   calcoli puri: regole, imposta, scadenze, cassa, lettura CSV, abbinamento
-src/app/      schermate, finestre, archivio, illustrazioni
+src/app/      schermate, finestre, archivio, illustrazioni, app da scrivania
 src/styles/   la Cripta
 test/         prove del motore
 ```

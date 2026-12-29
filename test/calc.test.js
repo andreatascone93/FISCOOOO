@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calcolaAnno, quotaPer100, quotaTeoricaPer100, profiloAnno, primoAnnoAttivo } from '../src/engine/index.js';
+import { calcolaAnno, quotaPer100, quotaTeoricaPer100, profiloAnno, primoAnnoAttivo, storiaAnno } from '../src/engine/index.js';
 
 // Tutti i dati dei test sono inventati.
 const enpap2026 = { 2026: { cassa: 'enpap', coefficiente: 'professionali', aliquota: 0.05 } };
@@ -109,4 +109,38 @@ test('prima dell\'inizio dell\'attività non si deve niente, nemmeno i minimi', 
   assert.equal(primoAnnoAttivo(prima), 2025);
   assert.equal(profiloAnno(prima.profili, 2025).cassa, 'gestione-separata');
   assert.equal(calcolaAnno(2025, prima).previdenzaDovuta, 174.67);
+});
+
+test('la storia: in che anno di attività e di iscrizione ci si trova', () => {
+  const s = storiaAnno({ inizioAttivita: 2024, inizioEnpap: 2025 }, 2026);
+  assert.equal(s.annoAttivita, 3);
+  assert.equal(s.annoEnpap, 2);
+  assert.equal(s.startupFinoAl, 2028);
+  assert.equal(s.ridottoFinoAl, 2027);
+  assert.equal(storiaAnno({ inizioAttivita: 2024 }, 2023).annoAttivita, null);
+  assert.equal(storiaAnno({}, 2026).annoAttivita, null);
+  assert.equal(storiaAnno({ inizioAttivita: 'boh' }, 2026).inizioAttivita, null);
+});
+
+test('le agevolazioni a tempo finiscono da sole, ma una scelta fatta apposta resta', () => {
+  const storia = { inizioAttivita: 2024, inizioEnpap: 2025 };
+  const scelte = { 2025: { aliquota: 0.05, cassa: 'enpap', enpap: { riduzione: 'nuovi-iscritti' } } };
+  // 5% fino al quinto anno (2028), minimo ridotto fino al terzo anno di iscrizione (2027)
+  assert.equal(profiloAnno(scelte, 2027, storia).enpap.riduzione, 'nuovi-iscritti');
+  assert.equal(profiloAnno(scelte, 2028, storia).enpap.riduzione, 'nessuna');
+  assert.equal(profiloAnno(scelte, 2028, storia).aliquota, 0.05);
+  assert.equal(profiloAnno(scelte, 2029, storia).aliquota, 0.15);
+  assert.deepEqual(profiloAnno(scelte, 2029, storia).automatico, { aliquota: true, riduzione: true });
+  // senza storia non cambia niente
+  assert.equal(profiloAnno(scelte, 2029).aliquota, 0.05);
+  // una scelta fatta dopo la scadenza è voluta: non si tocca
+  const voluta = { ...scelte, 2029: { aliquota: 0.05, cassa: 'enpap', enpap: { riduzione: 'nuovi-iscritti' } } };
+  assert.equal(profiloAnno(voluta, 2030, storia).aliquota, 0.05);
+  assert.equal(profiloAnno(voluta, 2030, storia).automatico, undefined);
+  // senza nessuna scelta valgono i predefiniti, e anche quelli seguono la storia
+  assert.equal(profiloAnno({}, 2028, storia).aliquota, 0.05);
+  assert.equal(profiloAnno({}, 2029, storia).aliquota, 0.15);
+  // il calcolo dell'anno usa la stessa regola
+  const dati = { profili: scelte, impostazioni: storia, fatture: [{ importo: 10000, incassata: '2029-05-10' }] };
+  assert.equal(calcolaAnno(2029, dati).imposta, 1170); // 10.000 x 0,78 x 15%
 });

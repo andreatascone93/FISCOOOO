@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cadeNelMese, rateRimaste, cassaMese, spesePerConto, proiezione } from '../src/engine/index.js';
+import { cadeNelMese, rateRimaste, cassaMese, spesePerConto, proiezione, pianoFinanziamento, rataDelMese, tassoEffettivo } from '../src/engine/index.js';
 
 test('eventi ricorrenti: mensili, ogni N mesi, a rate, con fine', () => {
   const affitto = { etichetta: 'Affitto', importo: 500, giorno: 5, dal: '2026-01' };
@@ -62,4 +62,39 @@ test('un movimento abbinato sostituisce il previsto e non si conta due volte', (
   assert.deepEqual(luglio.ricorrenti.map((r) => r.stato), ['previsto', 'previsto']);
   assert.equal(luglio.totaleAltreUscite, 0);
   assert.deepEqual(spesePerConto(m), { cc: { fisse: 510, variabili: 0, totale: 510 }, carta: { fisse: 20, variabili: 80, totale: 100 } });
+});
+
+test('finanziamento: rate pagate, residuo, costo e fine', () => {
+  const prestito = { id: 'p', tipo: 'finanziamento', etichetta: 'Prestito', finanziato: 3000, importo: 95, rate: 36, giorno: 5, dal: '2026-03' };
+  const p = pianoFinanziamento(prestito, '2026-12-29');
+  assert.equal(p.totale, 3420);
+  assert.equal(p.costo, 420);
+  assert.equal(p.pagate, 10);
+  assert.equal(p.rimaste, 26);
+  assert.equal(p.versato, 950);
+  assert.equal(p.residuo, 2470);
+  assert.equal(p.ultimaRata, '2029-02');
+  assert.equal(p.prossimaRata, '2027-01-05');
+  // la rata del mese conta dal giorno dell'addebito
+  assert.equal(pianoFinanziamento(prestito, '2026-03-04').pagate, 0);
+  assert.equal(pianoFinanziamento(prestito, '2026-03-05').pagate, 1);
+  assert.equal(pianoFinanziamento(prestito, '2025-11-01').iniziato, false);
+  const finito = pianoFinanziamento(prestito, '2029-02-05');
+  assert.equal(finito.concluso, true);
+  assert.equal(finito.residuo, 0);
+  assert.equal(finito.prossimaRata, null);
+  // nella cassa del mese la rata porta il suo numero, e dopo l'ultima non torna più
+  const dicembre = cassaMese(2026, 12, { ricorrenti: [prestito] }).ricorrenti[0];
+  assert.deepEqual(dicembre.rata, { numero: 10, di: 36 });
+  assert.equal(dicembre.finanziamento, true);
+  assert.equal(cassaMese(2029, 2, { ricorrenti: [prestito] }).ricorrenti.length, 1);
+  assert.equal(cassaMese(2029, 3, { ricorrenti: [prestito] }).ricorrenti.length, 0);
+  assert.deepEqual(rataDelMese({ dal: '2026-03', rate: 3 }, 2026, 5), { numero: 3, di: 3 });
+});
+
+test('tasso effettivo: quello che le rate si portano dietro', () => {
+  assert.equal(tassoEffettivo(10000, 304.22, 36), 0.0617); // 6% nominale, 6,17% effettivo
+  assert.equal(tassoEffettivo(1000, 100, 10), null); // tasso zero
+  assert.equal(tassoEffettivo(1000, 90, 10), null); // rate che restituiscono meno: niente tasso
+  assert.equal(pianoFinanziamento({ importo: 100, rate: 10, dal: '2026-01' }, '2026-06-30').costo, null); // importo finanziato non indicato
 });

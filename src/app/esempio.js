@@ -22,7 +22,8 @@ export function registroEsempio(anno) {
     profili: { [prima]: { regime: 'forfettario', aliquota: 0.05, coefficiente: 'professionali', cassa: 'enpap', metodoAcconti: 'storico', enpap: { aliquotaSoggettivo: 0.1, riduzione: 'nuovi-iscritti' } } },
     fatture,
     versamenti: [
-      { id: 'es-v1', data: `${anno}-03-01`, tipo: 'previdenza-acconto', cassa: 'enpap', annoRif: prima, importo: 482 },
+      // L'anno prima è quello di iscrizione all'ENPAP: niente acconto, tutto a saldo il 1° ottobre.
+      { id: 'es-v1', data: `${anno}-10-01`, tipo: 'previdenza-saldo', cassa: 'enpap', annoRif: prima, importo: 482 },
       { id: 'es-v2', data: `${anno}-06-30`, tipo: 'imposta-saldo', annoRif: prima, importo: 91.26 },
       { id: 'es-v3', data: `${anno}-11-30`, tipo: 'imposta-acconto', annoRif: anno, importo: 98.67 },
     ],
@@ -33,7 +34,8 @@ export function registroEsempio(anno) {
     ],
     ricorrenti: [
       { id: 'es-r1', etichetta: 'Affitto dello studio', importo: 420, giorno: 5, dal: `${prima}-01`, conto: 'es-cc' },
-      { id: 'es-r2', etichetta: 'Rata del portatile', importo: 49.9, giorno: 15, dal: `${anno}-06`, rate: 12, conto: 'es-cc' },
+      { id: 'es-r2', tipo: 'finanziamento', etichetta: 'Portatile nuovo', finanziato: 549, importo: 49.9, giorno: 15, dal: `${anno}-06`, rate: 12, conto: 'es-cc' },
+      { id: 'es-r6', tipo: 'finanziamento', etichetta: 'Arredi dello studio', finanziato: 6000, importo: 185.4, giorno: 10, dal: `${prima}-04`, rate: 36, conto: 'es-cc' },
       { id: 'es-r3', etichetta: 'Palestra', importo: 39, giorno: 1, dal: `${prima}-09`, conto: 'es-credito' },
       { id: 'es-r4', etichetta: 'Musica e film', importo: 24.98, giorno: 12, dal: `${prima}-01`, conto: 'es-credito' },
       { id: 'es-r5', etichetta: 'Telefono', importo: 9.99, giorno: 20, dal: `${prima}-01`, conto: 'es-carta' },
@@ -44,6 +46,6 @@ export function registroEsempio(anno) {
       { id: 'es-m3', data: `${anno}-12-12`, importo: -24.98, descrizione: 'Musica e film', conto: 'es-credito', origine: 'esempio', ricorrente: 'es-r4', competenza: `${anno}-12` },
       { id: 'es-m4', data: `${anno}-12-14`, importo: -37.5, descrizione: 'Trattoria', conto: 'es-carta', origine: 'esempio' },
     ],
-    impostazioni: {},
+    impostazioni: { inizioAttivita: prima, inizioEnpap: prima },
   };
 }

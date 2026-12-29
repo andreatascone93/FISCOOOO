@@ -1,14 +1,14 @@
 // Dal registro alle cifre che le pagine mostrano. Qui non si disegna niente: si chiede al motore.
 
 import {
-  calcolaAnno, cassaMese, coefficiente, profiloAnno, quotaTeoricaPer100, scadenze, spesePerConto, totaleDaPagare, euro, somma,
+  calcolaAnno, cassaMese, coefficiente, pianoFinanziamento, profiloAnno, quotaTeoricaPer100, scadenze, spesePerConto, storiaAnno, totaleDaPagare, euro, somma,
 } from '../engine/index.js';
 
 /** Quota da accantonare per una fattura, con le regole dell'anno in cui è (o sarà) incassata. */
 export function quotaFattura(registro, fattura) {
   const quando = fattura.incassata || fattura.emessa;
   if (!quando) return 0;
-  const profilo = profiloAnno(registro.profili, Number(quando.slice(0, 4)));
+  const profilo = profiloAnno(registro.profili, Number(quando.slice(0, 4)), registro.impostazioni);
   if (profilo.regime !== 'forfettario') return 0;
   const proprio = { ...profilo, cassa: fattura.cassa || profilo.cassa, coefficiente: fattura.coefficiente || profilo.coefficiente };
   return euro((fattura.importo * quotaTeoricaPer100(proprio)) / 100);
@@ -26,12 +26,14 @@ function annoDelMese(indice) {
  */
 export function leggi(registro, vista, oggi) {
   const { anno } = vista;
-  const profilo = profiloAnno(registro.profili, anno);
-  const esito = { anno, oggi, profilo, errore: null };
+  const profilo = profiloAnno(registro.profili, anno, registro.impostazioni);
+  const esito = { anno, oggi, profilo, errore: null, storia: storiaAnno(registro.impostazioni, anno) };
   try {
     const calcolo = calcolaAnno(anno, registro);
     const delAnno = scadenze(anno, registro, oggi);
-    const delProssimo = scadenze(anno + 1, registro, oggi);
+    // Una sola scadenza "incombe": se l'anno guardato ne ha già una, quella dell'anno dopo attende come le altre.
+    const giaIncombe = delAnno.some((v) => v.stato === 'prossima');
+    const delProssimo = scadenze(anno + 1, registro, oggi).map((v) => (giaIncombe && v.stato === 'prossima' ? { ...v, stato: 'futura' } : v));
     const versato = euro(calcolo.accontiImpostaVersati + calcolo.previdenzaVersata);
     const coefficienti = new Set(registro.fatture.filter((f) => f.incassata && Number(f.incassata.slice(0, 4)) === anno).map((f) => f.coefficiente || profilo.coefficiente));
     Object.assign(esito, {
@@ -67,6 +69,8 @@ export function leggi(registro, vista, oggi) {
     .filter((m) => m.data.slice(0, 7) === `${am}-${String(mm).padStart(2, '0')}`)
     .sort((a, b) => b.data.localeCompare(a.data));
 
+  esito.catene = catene(registro, oggi);
+
   esito.fatture = registro.fatture
     .filter((f) => [f.emessa, f.incassata].some((d) => d && Number(d.slice(0, 4)) === anno))
     .map((f) => ({ ...f, quota: quotaFattura(registro, f) }))
@@ -74,6 +78,27 @@ export function leggi(registro, vista, oggi) {
   esito.totaleFatture = euro(somma(esito.fatture, (f) => f.importo));
   esito.inAttesa = esito.fatture.filter((f) => !f.incassata).length;
   return esito;
+}
+
+/**
+ * I finanziamenti, con il punto a cui sono oggi: prima quelli in corso (dal più vicino alla fine), poi quelli estinti.
+ * In cima il peso complessivo: quanto resta da restituire, quanto esce ogni mese, quando finisce l'ultimo.
+ */
+export function catene(registro, oggi) {
+  const voci = registro.ricorrenti
+    .filter((e) => e.tipo === 'finanziamento' && e.rate)
+    .map((e) => ({ id: e.id, etichetta: e.etichetta, conto: e.conto, giorno: e.giorno || 1, ...pianoFinanziamento(e, oggi) }))
+    .sort((a, b) => Number(a.concluso) - Number(b.concluso) || String(a.ultimaRata).localeCompare(String(b.ultimaRata)));
+  const aperte = voci.filter((f) => !f.concluso);
+  const inCorso = aperte.filter((f) => f.iniziato || f.primaRata <= oggi.slice(0, 7));
+  return {
+    voci,
+    aperte: aperte.length,
+    residuo: euro(somma(aperte, (f) => f.residuo)),
+    alMese: euro(somma(inCorso, (f) => f.rata)),
+    costo: euro(somma(voci.filter((f) => f.costo !== null), (f) => f.costo)),
+    liberoDal: aperte.length ? aperte.map((f) => f.ultimaRata).sort().pop() : null,
+  };
 }
 
 /** Com'è il polso della cassa: una parola e una classe per il tracciato. */
