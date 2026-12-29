@@ -113,6 +113,43 @@ export const penna = () => `<svg aria-hidden="true" width="168" height="64" view
 </g></g>
 </svg>`;
 
+/** La palla al piede: pende dall'anello e dondola piano. */
+export const pallaAlPiede = () => `<svg aria-hidden="true" width="64" height="98" viewBox="0 0 60 92" fill="none" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto">
+<path d="M22 2h16v8H22z" fill="var(--pan)" stroke="var(--gold)" stroke-width="1.2"></path>
+<g class="pendolo">
+<g stroke="var(--gold)" stroke-width="1.2">
+<ellipse cx="30" cy="14" rx="4" ry="6" fill="var(--bg)"></ellipse>
+<path d="M30 19v8" stroke-width="2.4"></path>
+<ellipse cx="30" cy="31" rx="4" ry="6" fill="var(--bg)"></ellipse>
+<path d="M30 36v8" stroke-width="2.4"></path>
+<ellipse cx="30" cy="48" rx="4" ry="6" fill="var(--bg)"></ellipse>
+</g>
+<circle cx="30" cy="70" r="17" fill="#050404" stroke="var(--gold)" stroke-width="1.3"></circle>
+<path d="M19 62a14 14 0 0 1 9-7" stroke="var(--mute)" stroke-width="1" opacity="0.7"></path>
+<text x="30" y="78" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, serif" font-size="24" fill="var(--gold)">€</text>
+<circle class="glint" cx="41" cy="60" r="1.6" fill="var(--acc)"></circle>
+</g>
+</svg>`;
+
+/**
+ * La catena di un finanziamento: una maglia per rata. Quelle pagate sono spezzate,
+ * quella che tocca adesso pulsa, le altre tengono ancora.
+ */
+export function maglie(pagate, totali, etichetta) {
+  const n = Math.max(1, Math.min(totali, 48));
+  const fatte = totali > n ? Math.floor((pagate / totali) * n) : pagate;
+  const passo = 11;
+  const largo = (n - 1) * passo + 17;
+  const una = (i) => {
+    const x = 1 + i * passo;
+    const stato = i < fatte ? 'rotta' : i === fatte ? 'ora' : 'salda';
+    return i % 2 === 0
+      ? `<rect class="${stato}" x="${x}" y="1.5" width="15" height="9" rx="4.5"></rect>`
+      : `<rect class="${stato}" x="${x + 2.5}" y="4" width="10" height="4" rx="2"></rect>`;
+  };
+  return `<svg class="maglie" role="img" aria-label="${etichetta}" viewBox="0 0 ${largo} 12" style="width: ${Math.round(largo * 1.5)}px" fill="none">${Array.from({ length: n }, (_, i) => una(i)).join('')}</svg>`;
+}
+
 export const pergamena = () => `<svg aria-hidden="true" width="68" height="65" viewBox="0 0 96 92" fill="none" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto">
 <path d="M20 12h56v58H20z" fill="var(--bg)" stroke="var(--gold)" stroke-width="1.2"></path>
 <rect x="12" y="6" width="72" height="11" rx="5.5" fill="var(--pan)" stroke="var(--gold)" stroke-width="1.2"></rect>

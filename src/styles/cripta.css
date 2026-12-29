@@ -25,7 +25,8 @@ h1, h2, h3, p { margin: 0; }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 
-.fx { position: relative; overflow: hidden; min-height: 100vh; }
+/* "clip" taglia come "hidden" ma non si lascia scorrere: così la pagina non può mai slittare di lato. */
+.fx { position: relative; overflow: hidden; overflow: clip; min-height: 100vh; }
 .pagina { position: relative; max-width: 1240px; margin: 0 auto; padding: 36px 32px 56px; display: flex; flex-direction: column; gap: 28px; }
 .num { font-variant-numeric: tabular-nums lining-nums; }
 .serif { font-family: var(--serif); }
@@ -45,6 +46,8 @@ h1, h2, h3, p { margin: 0; }
 .passo { min-width: 32px; min-height: 32px; padding: 0; background: transparent; border: 1px solid var(--line); color: var(--ink); cursor: pointer; font-size: 15px; line-height: 1; transition: border-color .25s; }
 .passo:hover { border-color: var(--acc); }
 .anno { color: var(--ink); font-weight: 600; letter-spacing: .1em; min-width: 3.2em; text-align: center; }
+.eta { color: var(--gold); white-space: nowrap; }
+.solo-lettori { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .indice { display: flex; flex-wrap: wrap; gap: 6px 26px; font-family: var(--serif); font-size: 20px; }
 .indice a { text-decoration: none; padding: 12px 0; color: var(--mute); border-bottom: 1px solid transparent; }
 .indice a.attiva { color: var(--ink); border-bottom-color: var(--acc); }
@@ -164,6 +167,35 @@ html.app-mac .pagina { padding-top: 54px; }
 .arc { flex: 0 0 auto; transition: transform .35s ease-out; }
 .arcano:hover .arc { transform: translateY(-8px) rotate(-2deg); }
 
+/* Le catene */
+#catene { display: flex; flex-direction: column; gap: 22px; }
+.pesi { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 14px 28px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.peso { margin-top: 6px; font-size: 28px; font-weight: 600; white-space: nowrap; }
+.peso.testo { font-family: var(--serif); font-size: 30px; line-height: 1.12; white-space: normal; }
+.ceppi { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(460px, 100%), 1fr)); gap: 14px 20px; }
+.ceppo { min-width: 0; display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; background: var(--bg); border: 1px solid var(--line); text-align: left; cursor: pointer; transition: border-color .25s; }
+.ceppo:hover { border-color: var(--gold); }
+.ceppo-capo, .ceppo-piede, .ceppo-conto { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 18px; }
+.ceppo-nome { font-family: var(--serif); font-size: 26px; font-weight: 600; line-height: 1.1; min-width: 0; overflow-wrap: anywhere; }
+.ceppo-rata { font-size: 20px; font-weight: 600; white-space: nowrap; }
+.ceppo-rata small { font-size: 12px; font-weight: 400; color: var(--mute); letter-spacing: .02em; }
+.ceppo-piede { font-size: 14px; }
+.ceppo-resto { color: var(--mute); white-space: nowrap; }
+.ceppo-resto b { color: var(--ink); font-size: 20px; font-weight: 600; }
+.ceppo-conto { font-size: 12.5px; color: var(--mute); }
+.ceppo.libero { border-style: dashed; }
+.ceppo.libero .ceppo-nome, .ceppo.libero .ceppo-rata { color: var(--mute); font-weight: 500; }
+.ceppo.libero .ceppo-resto { color: var(--gold); letter-spacing: .14em; text-transform: uppercase; font-size: 12px; }
+.maglie { display: block; max-width: 100%; height: auto; overflow: visible; }
+.maglie rect { stroke-width: 1.2; }
+.maglie .salda { stroke: var(--ink); }
+.maglie .rotta { stroke: var(--gold); stroke-dasharray: 2.6 3.2; opacity: .5; }
+.maglie .ora { stroke: var(--acc); stroke-width: 1.6; animation: maglia 2.4s ease-in-out infinite; }
+.catene-piede { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 28px; }
+.catene-piede .nota { flex: 1 1 320px; max-width: 640px; }
+.catene-piede .campo { flex: 0 1 300px; }
+.pendolo { transform-origin: 30px 6px; animation: pendolo 4.8s ease-in-out infinite alternate; }
+
 /* Il patto */
 .gruppo { display: flex; flex-direction: column; gap: 8px; }
 .scelte { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -188,6 +220,10 @@ html.app-mac .pagina { padding-top: 54px; }
 .errore { color: var(--acc); font-size: 14px; }
 .avviso { border: 1px solid var(--line); border-left: 2px solid var(--gold); padding: 10px 14px; font-size: 13px; color: var(--mute); }
 .avviso.sangue { border-left-color: var(--acc); color: var(--ink); }
+.avviso[data-anteprima] { font-size: 14px; color: var(--ink); line-height: 1.55; }
+.avviso b { font-weight: 600; }
+.nota b { color: var(--ink); font-weight: 600; }
+.nota.rosso { color: var(--acc); }
 
 .striscia { position: relative; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 18px; padding: 10px 16px; background: var(--deep); color: #FFFFFF; font-size: 13px; letter-spacing: .04em; text-align: center; }
 .striscia .btn { min-height: 32px; border-color: rgba(255, 255, 255, .5); color: #FFFFFF; }
@@ -211,6 +247,7 @@ html.app-mac .pagina { padding-top: 54px; }
 .nascita .t tbody tr:nth-child(5) { animation-delay: .82s } .nascita .t tbody tr:nth-child(6) { animation-delay: .9s } .nascita .t tbody tr:nth-child(7) { animation-delay: .98s } .nascita .t tbody tr:nth-child(n+8) { animation-delay: 1.06s }
 .nascita .arc { animation: deal .9s cubic-bezier(.2, .8, .2, 1) both; }
 .nascita .barra > i { animation: grow 1.6s 1.2s cubic-bezier(.2, .8, .2, 1) both; }
+.nascita .ceppo { animation: up .9s .4s both; }
 .nascita .cut { animation: draw 1.3s 2.4s both; }
 .nascita .liq-in { animation: rise 2.8s .5s cubic-bezier(.2, .8, .2, 1) both; }
 .cut { background: linear-gradient(var(--acc), var(--acc)) no-repeat 0 100%; background-size: 100% 1px; }
@@ -298,6 +335,8 @@ html.app-mac .pagina { padding-top: 54px; }
 @keyframes grow { from { width: 0 } }
 @keyframes ulula { 0%, 30%, 70%, 100% { transform: rotate(0) } 40%, 60% { transform: rotate(-9deg) } }
 @keyframes goccia { 0% { transform: translateY(0); opacity: 0 } 15% { opacity: 1 } 80% { transform: translateY(34px); opacity: 1 } 100% { transform: translateY(38px); opacity: 0 } }
+@keyframes pendolo { from { transform: rotate(-5deg) } to { transform: rotate(5deg) } }
+@keyframes maglia { 0%, 100% { opacity: 1 } 50% { opacity: .35 } }
 @keyframes falce { 0%, 100% { transform: rotate(0) } 50% { transform: rotate(-7deg) } }
 
 @media (max-width: 1000px) { .spi { display: none } }
@@ -310,6 +349,10 @@ html.app-mac .pagina { padding-top: 54px; }
   .finestra { padding: 22px 18px; }
   .due { grid-template-columns: 1fr; }
   .cifra { font-size: clamp(44px, 13.5vw, 72px); }
+  .ceppo { padding: 16px 14px; }
+  .ceppo-nome { font-size: 23px; }
+  .peso { font-size: 24px; }
+  .peso.testo { font-size: 26px; }
   /* Le tabelle si impilano: data e importo sempre in vista, senza scorrere di lato. */
   .scorri { overflow-x: visible; }
   .t.pila { display: block; min-width: 0 !important; }

@@ -1,8 +1,8 @@
 // Le finestre in cui si scrive nel registro: fatture, versamenti, eventi ricorrenti, movimenti, carte,
 // e quelle per importare un estratto conto o portare il registro dentro e fuori.
 
-import { CASSE, COEFFICIENTI, abbina, conImpronta, movimentiDaCsv, parolaChiave, soloNuovi } from '../engine/index.js';
-import { esc, soldi, dataBreve, numeroDaCampo, idNuovo, plurale, percento } from './formati.js';
+import { CASSE, COEFFICIENTI, abbina, conImpronta, movimentiDaCsv, parolaChiave, pianoFinanziamento, soloNuovi } from '../engine/index.js';
+import { esc, soldi, dataBreve, nomeMese, numeroDaCampo, idNuovo, plurale, percento } from './formati.js';
 import { ARCANI } from './disegni.js';
 import { registroDaTesto, registroInTesto, registroVuoto } from './archivio.js';
 
@@ -35,9 +35,19 @@ export function bozza() {
   return { chiave: aperta.chiave, argomento: aperta.argomento, valori };
 }
 
+/** Ciò che è scritto adesso nei campi della finestra, così com'è. */
+function grezzi() {
+  const valori = {};
+  for (const el of radice.querySelectorAll('[data-campo]')) {
+    if (el.type === 'file') continue;
+    valori[el.dataset.campo] = el.type === 'checkbox' ? el.checked : el.value.trim();
+  }
+  return valori;
+}
+
 function scrivi(valore, tipo) {
   if (valore === undefined || valore === null) return '';
-  if (tipo === 'soldi') return String(valore).replace('.', ',');
+  if (tipo === 'soldi') return (typeof valore === 'number' ? valore.toFixed(2) : String(valore)).replace('.', ',');
   return String(valore);
 }
 
@@ -107,7 +117,9 @@ function mostraErrore(testo, campo) {
 
 /**
  * Una finestra con un modulo.
- * @param {object} m titolo, testo, campi, valori, conferma, salva(valori), elimina?: {nome, azione}, chiave, argomento
+ * @param {object} m titolo, testo, campi, valori, conferma, salva(valori), elimina?: {nome, azione}, chiave, argomento,
+ *   anteprima?: (grezzi) => html mostrato sotto i campi e rifatto a ogni tasto,
+ *   altro?: {nome, azione(grezzi)} un legame in fondo ai campi, per passare a un'altra finestra
  */
 function modulo(m) {
   const valori = m.valori || {};
@@ -126,6 +138,8 @@ function modulo(m) {
 ${m.testo ? `<p class="nota">${esc(m.testo)}</p>` : ''}
 ${gruppi.join('\n')}
 ${avanzati.length ? `<details class="conto-voci"${apertoAvanzato ? ' open' : ''}><summary>${esc(m.titoloAvanzato || 'Casi particolari')}</summary><div style="display: flex; flex-direction: column; gap: 14px; margin-top: 10px">${avanzati.map((c) => campoHtml(c, valori[c.id])).join('\n')}</div></details>` : ''}
+${m.anteprima ? '<div class="avviso" data-anteprima aria-live="polite" hidden></div>' : ''}
+${m.altro ? `<div><button type="button" class="legame" data-altro>${esc(m.altro.nome)}</button></div>` : ''}
 <p class="errore" data-errore role="alert" hidden></p>
 <div class="piede">
 <div>${m.elimina ? `<button type="button" class="btn" data-elimina>${esc(m.elimina.nome)}</button>` : ''}</div>
@@ -133,6 +147,13 @@ ${avanzati.length ? `<details class="conto-voci"${apertoAvanzato ? ' open' : ''}
 </div>
 </form>`, { chiave: m.chiave, argomento: m.argomento });
   const form = radice.querySelector('form');
+  if (m.anteprima) {
+    const dove = form.querySelector('[data-anteprima]');
+    const rifai = () => { const html = m.anteprima(grezzi()); dove.innerHTML = html || ''; dove.hidden = !html; };
+    form.addEventListener('input', rifai);
+    rifai();
+  }
+  if (m.altro) form.querySelector('[data-altro]').addEventListener('click', () => m.altro.azione(grezzi()));
   const occupa = (si) => { if (aperta) aperta.occupata = si; form.querySelectorAll('button').forEach((b) => { b.disabled = si; }); };
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -260,7 +281,8 @@ export function apriRicorrente(ctx, id, iniziali) {
   modulo({
     chiave: 'ricorrente', argomento: id || null,
     titolo: esistente ? esistente.etichetta : 'Nuovo evento ricorrente',
-    testo: 'Affitti, abbonamenti, finanziamenti: tutto ciò che torna a prendersi qualcosa ogni mese.',
+    testo: 'Affitti, abbonamenti, bollette: tutto ciò che torna a prendersi qualcosa ogni mese.',
+    altro: { nome: 'È un finanziamento: aggiungi importo finanziato e rate', azione: (scritto) => apriFinanziamento(ctx, id, daRicorrente(scritto)) },
     campi: [
       { id: 'etichetta', etichetta: 'Che cosa', tipo: 'testo', obbligatorio: true },
       { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
@@ -268,7 +290,7 @@ export function apriRicorrente(ctx, id, iniziali) {
       { id: 'conto', etichetta: 'Da dove esce', tipo: 'scelta', opzioni: sceltaConti(registro, 'Nessuna carta in particolare'), meta: true },
       { id: 'ogniMesi', etichetta: 'Ogni quanto', tipo: 'scelta', meta: true, opzioni: [{ valore: 1, nome: 'Ogni mese' }, { valore: 2, nome: 'Ogni due mesi' }, { valore: 3, nome: 'Ogni tre mesi' }, { valore: 6, nome: 'Ogni sei mesi' }, { valore: 12, nome: "Una volta l'anno" }] },
       { id: 'dal', etichetta: 'A partire da', tipo: 'mese', obbligatorio: true, meta: true },
-      { id: 'rate', etichetta: 'Numero di rate', tipo: 'intero', minimo: 1, massimo: 600, meta: true, aiuto: 'Per un finanziamento. Vuoto se non ha fine.' },
+      { id: 'rate', etichetta: 'Numero di rate', tipo: 'intero', minimo: 1, massimo: 600, meta: true, aiuto: 'Vuoto se non ha fine.' },
       { id: 'al', etichetta: 'Ultimo mese', tipo: 'mese', aiuto: 'Solo se finisce in un mese preciso.', avanzato: true },
     ],
     titoloAvanzato: 'Data di fine',
@@ -283,6 +305,80 @@ export function apriRicorrente(ctx, id, iniziali) {
       return archivio.salva('ricorrenti', e);
     },
     elimina: esistente ? {
+      nome: 'Elimina',
+      azione: async () => {
+        const legati = registro.movimenti.filter((m) => m.ricorrente === esistente.id).map(({ ricorrente, competenza, ...m }) => m);
+        if (legati.length) await archivio.salvaMovimenti(legati);
+        await archivio.elimina('ricorrenti', esistente.id);
+      },
+    } : null,
+  });
+}
+
+/** Porta nella finestra del finanziamento ciò che era scritto in quella dell'evento ricorrente. */
+function daRicorrente(scritto) {
+  const v = { etichetta: scritto.etichetta, giorno: scritto.giorno, dal: scritto.dal, rate: scritto.rate, conto: scritto.conto };
+  const rata = numeroDaCampo(scritto.importo || '');
+  if (rata !== null) v.importo = rata;
+  return v;
+}
+
+function meseScritto(annoMese) {
+  return nomeMese(Number(annoMese.slice(0, 4)), Number(annoMese.slice(5, 7)));
+}
+
+/** Il conto di un finanziamento mentre lo si scrive: quanto si restituisce, quanto costa, quando finisce. */
+function contoFinanziamento(scritto, oggi) {
+  const finanziato = numeroDaCampo(scritto.finanziato || '');
+  const rata = numeroDaCampo(scritto.importo || '');
+  const rate = Number(scritto.rate);
+  if (rata === null || rata <= 0 || !Number.isInteger(rate) || rate < 1 || rate > 600) return '';
+  const haInizio = /^\d{4}-(0[1-9]|1[0-2])$/.test(scritto.dal || '');
+  const giorno = Number(scritto.giorno) >= 1 && Number(scritto.giorno) <= 31 ? Number(scritto.giorno) : 1;
+  const p = pianoFinanziamento({ finanziato: finanziato > 0 ? finanziato : undefined, importo: rata, rate, giorno, dal: haInizio ? scritto.dal : oggi.slice(0, 7) }, oggi);
+  const frasi = [`Restituirai <b class="num">${soldi(p.totale)} €</b> in ${plurale(rate, 'rata', 'rate')}.`];
+  if (p.costo !== null) {
+    if (p.costo > 0.005) frasi.push(`Sono <b class="num rosso">${soldi(p.costo)} €</b> più di quanto ricevi${p.tasso ? `: un tasso effettivo del <span class="num">${percento(p.tasso)}%</span> l'anno` : ''}.`);
+    else if (p.costo > -0.005) frasi.push('A tasso zero: restituisci esattamente ciò che ricevi.');
+    else frasi.push('<span class="rosso">Le rate restituiscono meno dell\'importo finanziato: controlla le cifre.</span>');
+  }
+  if (haInizio) {
+    frasi.push(`Ultima rata: ${meseScritto(p.ultimaRata)}.`);
+    if (p.concluso) frasi.push('A oggi risulta già estinto.');
+    else if (p.pagate > 0) frasi.push(`A oggi: ${plurale(p.pagate, 'rata già passata', 'rate già passate')}, restano <span class="num">${soldi(p.residuo)} €</span>.`);
+  }
+  return frasi.join(' ');
+}
+
+/** Finanziamento: nuovo, esistente, o un evento ricorrente che lo diventa. */
+export function apriFinanziamento(ctx, id, iniziali) {
+  const { archivio, vista, oggi } = ctx;
+  const registro = archivio.registro;
+  const esistente = id ? registro.ricorrenti.find((e) => e.id === id) : null;
+  const gia = Boolean(esistente && esistente.tipo === 'finanziamento');
+  modulo({
+    chiave: 'finanziamento', argomento: id || null,
+    titolo: esistente ? esistente.etichetta : 'Nuovo finanziamento',
+    testo: `${esistente && !gia ? 'Da evento ricorrente a finanziamento. ' : ''}Quanto hai ricevuto, in quante rate lo restituisci e quanto vale ogni rata. Il resto lo conto io: residuo, costo e ultima rata.`,
+    campi: [
+      { id: 'etichetta', etichetta: 'Che cosa', tipo: 'testo', obbligatorio: true, segnaposto: 'Auto, portatile, prestito…' },
+      { id: 'finanziato', etichetta: 'Importo finanziato, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
+      { id: 'rate', etichetta: 'Numero di rate', tipo: 'intero', obbligatorio: true, minimo: 1, massimo: 600, meta: true },
+      { id: 'importo', etichetta: 'Rata mensile, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
+      { id: 'giorno', etichetta: "Giorno dell'addebito", tipo: 'intero', obbligatorio: true, minimo: 1, massimo: 31, meta: true },
+      { id: 'dal', etichetta: 'Mese della prima rata', tipo: 'mese', obbligatorio: true, meta: true, aiuto: 'Se è già in corso metti il mese in cui è partito: le rate passate le conto io.' },
+      { id: 'conto', etichetta: 'Da dove esce', tipo: 'scelta', opzioni: sceltaConti(registro, 'Nessuna carta in particolare'), meta: true },
+    ],
+    valori: iniziali || esistente || { giorno: 1, dal: `${vista.mese.anno}-${String(vista.mese.mese).padStart(2, '0')}` },
+    anteprima: (scritto) => contoFinanziamento(scritto, oggi),
+    salva: (v) => {
+      const e = { id: esistente ? esistente.id : idNuovo(), tipo: 'finanziamento', etichetta: v.etichetta, finanziato: v.finanziato, importo: v.importo, rate: v.rate, giorno: v.giorno, dal: v.dal };
+      if (v.conto) e.conto = v.conto;
+      if (esistente && esistente.ogniMesi > 1) e.ogniMesi = esistente.ogniMesi;
+      if (esistente && esistente.parole) e.parole = esistente.parole;
+      return archivio.salva('ricorrenti', e);
+    },
+    elimina: gia ? {
       nome: 'Elimina',
       azione: async () => {
         const legati = registro.movimenti.filter((m) => m.ricorrente === esistente.id).map(({ ricorrente, competenza, ...m }) => m);
@@ -572,14 +668,14 @@ export function apriSvuota(ctx) {
   apriSostituzione(ctx, { titolo: 'Svuota il registro', testo: 'Cancella tutto e ricomincia da zero. Se non hai una copia, esportala prima.', conFile: false, conferma: 'Svuota tutto', nuovo: registroVuoto() });
 }
 
-const RIAPRI = { fattura: apriFattura, ricorrente: apriRicorrente, movimento: apriMovimento, conto: apriConto, versamento: (ctx, id, valori) => apriVersamento(ctx, { id }, valori) };
+const RIAPRI = { fattura: apriFattura, ricorrente: apriRicorrente, finanziamento: apriFinanziamento, movimento: apriMovimento, conto: apriConto, versamento: (ctx, id, valori) => apriVersamento(ctx, { id }, valori) };
 
 /** Rimette aperta la finestra che c'era prima di un ricaricamento, con ciò che era stato digitato. */
 export function riapri(ctx, salvata) {
   const apri = salvata && RIAPRI[salvata.chiave];
   if (!apri) return;
   const valori = { ...salvata.valori };
-  for (const k of ['importo', 'budget', 'compensato']) {
+  for (const k of ['importo', 'budget', 'compensato', 'finanziato']) {
     if (typeof valori[k] === 'string') valori[k] = numeroDaCampo(valori[k]) ?? '';
   }
   apri(ctx, salvata.argomento || undefined, valori);

@@ -14,7 +14,7 @@ import { apriApp, installa, preparaScrivania, scrivania, segnaScadenza } from '.
 const app = document.getElementById('app');
 const pezzi = Object.fromEntries([...app.querySelectorAll('[data-sez]')].map((el) => [el.dataset.sez, el]));
 const disegnato = {};
-const SEZIONI = ['tributo', 'scadenze', 'cassa', 'carte', 'fatture', 'patto'];
+const SEZIONI = ['tributo', 'scadenze', 'cassa', 'carte', 'catene', 'fatture', 'patto'];
 
 const adesso = new Date();
 const vista = {
@@ -88,6 +88,7 @@ function disegna() {
     metti('scadenze', viste.scadenze(v));
     metti('cassa', viste.cassa(v));
     metti('carte', viste.carte(v, registro));
+    metti('catene', viste.catene(v, registro));
     metti('fatture', viste.fatture(v));
     metti('patto', viste.patto(v, registro, archivio));
     metti('piede', viste.piede(archivio));
@@ -118,7 +119,7 @@ function vai(dove, dolce = true) {
 /** Una scelta nel patto: scrive le regole dell'anno che si sta guardando. */
 function cambiaPatto(campo, valore) {
   const registro = archivio.registro;
-  const p = profiloAnno(registro.profili, vista.anno);
+  const p = profiloAnno(registro.profili, vista.anno, registro.impostazioni);
   const proprie = Object.prototype.hasOwnProperty.call(registro.profili, vista.anno);
   const nuovo = {
     regime: 'forfettario', aliquota: p.aliquota, coefficiente: p.coefficiente, cassa: p.cassa, metodoAcconti: p.metodoAcconti,
@@ -144,6 +145,26 @@ function cambiaPatto(campo, valore) {
   archivio.salvaProfilo(vista.anno, nuovo).catch(() => {});
 }
 
+/** L'anno di apertura della partita IVA o di iscrizione alla cassa: da lì si contano gli anni. */
+function cambiaStoria(campo, valore) {
+  if (!['inizioAttivita', 'inizioEnpap'].includes(campo)) return;
+  const attuali = archivio.registro.impostazioni || {};
+  const scritto = String(valore).trim();
+  const { [campo]: tolto, ...resto } = attuali;
+  if (!scritto) {
+    if (tolto !== undefined) archivio.salvaImpostazioni(resto).catch(() => {});
+    return;
+  }
+  const anno = Number(scritto);
+  if (!/^\d{4}$/.test(scritto) || anno < 1950 || anno > new Date().getFullYear() + 1) {
+    // Rimette nel campo l'anno che c'era, e dice perché.
+    delete disegnato.patto;
+    contesto.avvisa("Scrivi l'anno con quattro cifre, per esempio 2024.");
+    return;
+  }
+  if (attuali[campo] !== anno) archivio.salvaImpostazioni({ ...resto, [campo]: anno }).catch(() => {});
+}
+
 const azioni = {
   evoca: () => evoca(app),
   anno: (d) => { vista.anno += Number(d.passo); disegna(); evoca(app); },
@@ -156,7 +177,11 @@ const azioni = {
   fattura: (d) => finestre.apriFattura(contesto, d.id),
   paga: (d) => { const scadenza = ultima && ultima.scadenze && ultima.scadenze[Number(d.i)]; if (scadenza) finestre.apriVersamento(contesto, { scadenza }); },
   versamento: (d) => finestre.apriVersamento(contesto, { id: d.id }),
-  ricorrente: (d) => finestre.apriRicorrente(contesto, d.id),
+  ricorrente: (d) => {
+    const evento = d.id ? archivio.registro.ricorrenti.find((e) => e.id === d.id) : null;
+    if (evento && evento.tipo === 'finanziamento') finestre.apriFinanziamento(contesto, d.id); else finestre.apriRicorrente(contesto, d.id);
+  },
+  finanziamento: (d) => finestre.apriFinanziamento(contesto, d.id),
   movimento: (d) => finestre.apriMovimento(contesto, d.id),
   conto: (d) => finestre.apriConto(contesto, d.id),
   importa: () => finestre.apriImporta(contesto),
@@ -189,6 +214,7 @@ const comandi = {
   fattura: seAperto(() => finestre.apriFattura(contesto)),
   movimento: seAperto(() => finestre.apriMovimento(contesto)),
   ricorrente: seAperto(() => finestre.apriRicorrente(contesto)),
+  finanziamento: seAperto(() => finestre.apriFinanziamento(contesto)),
   versamento: seAperto(() => finestre.apriVersamento(contesto, {})),
   importa: seAperto(() => { if (archivio.registro.conti.length) finestre.apriImporta(contesto); else contesto.avvisa('Prima aggiungi una carta o un conto: i movimenti hanno bisogno di un arcano sotto cui stare.'); }),
   esporta: seAperto(() => finestre.apriEsporta(contesto)),
@@ -208,6 +234,15 @@ app.addEventListener('click', (e) => {
 app.addEventListener('change', (e) => {
   const el = e.target.closest('[data-patto]');
   if (el) cambiaPatto(el.dataset.patto, el.type === 'checkbox' ? el.checked : el.value);
+  const storia = e.target.closest('[data-storia]');
+  if (storia) cambiaStoria(storia.dataset.storia, storia.value);
+  const converti = e.target.closest('[data-converti]');
+  if (converti && converti.value) {
+    const id = converti.value;
+    converti.value = '';
+    converti.blur();
+    finestre.apriFinanziamento(contesto, id);
+  }
 });
 app.addEventListener('focusout', () => { if (inSospeso) setTimeout(disegna, 0); });
 addEventListener('hashchange', () => { const dove = location.hash.slice(1); if (SEZIONI.includes(dove) && dove !== vista.qui) vai(dove); });

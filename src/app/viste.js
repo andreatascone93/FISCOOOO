@@ -1,13 +1,26 @@
 // Le pagine del registro. Ogni funzione restituisce l'HTML di una sezione a partire dalle cifre già calcolate.
 // Tutto ciò che viene dal registro passa da esc() prima di entrare nella pagina.
 
-import { CASSE, COEFFICIENTI, ENPAP, profiloAnno } from '../engine/index.js';
+import { CASSE, COEFFICIENTI, ENPAP, profiloAnno, storiaAnno } from '../engine/index.js';
 import { esc, soldi, percento, dataBreve, nomeMese, plurale } from './formati.js';
 import * as disegni from './disegni.js';
 import { polso } from './conti.js';
 
-const SEZIONI = [['tributo', 'Il tributo'], ['scadenze', 'Le scadenze'], ['cassa', 'La cassa'], ['carte', 'Le carte'], ['fatture', 'Le fatture'], ['patto', 'Il patto']];
+const SEZIONI = [['tributo', 'Il tributo'], ['scadenze', 'Le scadenze'], ['cassa', 'La cassa'], ['carte', 'Le carte'], ['catene', 'Le catene'], ['fatture', 'Le fatture'], ['patto', 'Il patto']];
 const NUMERI = ['Nessun arcano', 'Un arcano, un modo', 'Due arcani, due modi', 'Tre arcani, tre modi', 'Quattro arcani, quattro modi', 'Cinque arcani, cinque modi', 'Sei arcani, sei modi'];
+
+const ORDINALI = ['primo', 'secondo', 'terzo', 'quarto', 'quinto', 'sesto', 'settimo', 'ottavo', 'nono', 'decimo'];
+const ordinale = (n) => ORDINALI[n - 1] || `${n}º`;
+
+/** Numeri romani, per contare gli anni come sulle lapidi. */
+function romano(n) {
+  let resto = n;
+  let scritto = '';
+  for (const [valore, segno] of [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']]) {
+    while (resto >= valore) { scritto += segno; resto -= valore; }
+  }
+  return scritto;
+}
 
 const euroSegno = (n) => `${n < 0 ? '− ' : ''}€ <span data-up>${soldi(Math.abs(n))}</span>`;
 
@@ -18,7 +31,7 @@ export function testata(v, qui, invito = null) {
 <div>
 <h1>FISCOOOO</h1>
 <div class="sottotitolo"><span>Registro dei tributi · anno fiscale</span>
-<button type="button" class="passo" data-azione="anno" data-passo="-1" aria-label="Anno precedente">‹</button><span class="anno num">${v.anno}</span><button type="button" class="passo" data-azione="anno" data-passo="1" aria-label="Anno successivo">›</button></div>
+<button type="button" class="passo" data-azione="anno" data-passo="-1" aria-label="Anno precedente">‹</button><span class="anno num">${v.anno}</span><button type="button" class="passo" data-azione="anno" data-passo="1" aria-label="Anno successivo">›</button>${v.storia && v.storia.annoAttivita ? `<span class="eta" title="Partita IVA aperta nel ${v.storia.inizioAttivita}">· anno ${romano(v.storia.annoAttivita)}<span class="solo-lettori"> di partita IVA</span></span>` : ''}</div>
 </div>
 </div>
 <nav class="indice" aria-label="Sezioni">
@@ -162,7 +175,8 @@ ${piede}
 export function cassa(v) {
   const m = v.cassa;
   const battito = polso(m);
-  const ricorrenti = m.ricorrenti.map((r) => `<button type="button" class="voce" data-azione="ricorrente" data-id="${esc(r.evento)}"><span><span class="g">g. ${r.giorno}</span> · ${esc(r.etichetta)}${r.stato === 'addebitato' ? ' <span class="fatto">· addebitato</span>' : ''}${r.rateRimaste !== null && r.rateRimaste !== undefined ? ` <span class="fatto">· ${r.rateRimaste === 0 ? 'ultima rata' : `ancora ${plurale(r.rateRimaste, 'rata', 'rate')}`}</span>` : ''}</span><span>${soldi(Math.abs(r.importo))}</span></button>`).join('\n');
+  const rata = (r) => (r.rata ? ` <span class="fatto">· rata ${r.rata.numero} di ${r.rata.di}${r.rata.numero === r.rata.di ? ", l'ultima" : ''}</span>` : '');
+  const ricorrenti = m.ricorrenti.map((r) => `<button type="button" class="voce" data-azione="${r.finanziamento ? 'finanziamento' : 'ricorrente'}" data-id="${esc(r.evento)}"><span><span class="g">g. ${r.giorno}</span> · ${esc(r.etichetta)}${r.stato === 'addebitato' ? ' <span class="fatto">· addebitato</span>' : ''}${rata(r)}</span><span>${soldi(Math.abs(r.importo))}</span></button>`).join('\n');
   const incassi = m.entrate.filter((e) => e.fattura).length;
   const percentuale = m.totaleEntrate > 0 && m.quotaFisco > 0 ? ` (${String(Math.round((m.quotaFisco / m.entrate.filter((e) => e.fattura).reduce((t, e) => t + e.importo, 0)) * 1000) / 10).replace('.', ',')}%)` : '';
   const tributi = m.tributi.filter((t) => t.stato !== 'pagata');
@@ -187,7 +201,7 @@ ${disegni.tracciatoPolso()}
 <div class="etichetta" style="letter-spacing: .14em">Polso della cassa: ${battito.parola}</div>
 </div>
 ${tributi.length ? `<div class="avviso sangue">Questo mese l'Esattore passa a riscuotere: ${tributi.map((t) => `${esc(t.etichetta)}, <span class="num">${soldi(Math.abs(t.importo))}</span> il ${dataBreve(t.data)}`).join('; ')}. Si paga con ciò che hai messo da parte.</div>` : ''}
-<div class="azioni"><button type="button" class="btn piccolo" data-azione="ricorrente">+ Evento ricorrente</button><button type="button" class="btn piccolo" data-azione="movimento">+ Movimento</button></div>
+<div class="azioni"><button type="button" class="btn piccolo" data-azione="ricorrente">+ Evento ricorrente</button><button type="button" class="btn piccolo" data-azione="finanziamento">+ Finanziamento</button><button type="button" class="btn piccolo" data-azione="movimento">+ Movimento</button></div>
 <details class="conto-voci"><summary>I prossimi sei mesi</summary>
 <table class="futuro"><tbody>${futuri}</tbody></table>
 <p class="nota" style="margin-top: 8px">A destra ciò che sopravvive con le entrate già registrate; la croce segna i tributi in scadenza.</p>
@@ -253,6 +267,63 @@ ${movimenti}
 </section>`;
 }
 
+function meseAnno(annoMese) {
+  return annoMese ? nomeMese(Number(annoMese.slice(0, 4)), Number(annoMese.slice(5, 7))) : '';
+}
+
+function catena(f, nomi) {
+  const dove = nomi[f.conto] ? ` · ${esc(nomi[f.conto])}` : '';
+  let punto;
+  if (f.concluso) punto = `estinto · ${plurale(f.rate, 'rata pagata', 'rate pagate')} · ultima: ${meseAnno(f.ultimaRata)}`;
+  else if (!f.iniziato) punto = `non ancora cominciato · prima rata il ${dataBreve(f.prossimaRata)}`;
+  else punto = `pagate ${f.pagate} rate su ${f.rate} · la prossima il ${dataBreve(f.prossimaRata)}`;
+  const conto = [];
+  if (f.finanziato !== null) {
+    conto.push(`finanziati ${soldi(f.finanziato)}`);
+    conto.push(`ne restituisci ${soldi(f.totale)}`);
+    if (f.costo > 0.005) conto.push(`<span class="rosso">costo ${soldi(f.costo)}</span>${f.tasso ? ` (tasso effettivo ${percento(f.tasso)}% l'anno)` : ''}`);
+    else if (f.costo > -0.005) conto.push('a tasso zero');
+  } else {
+    conto.push(`in tutto ${soldi(f.totale)}`);
+  }
+  const etichetta = f.concluso ? 'Tutte le rate pagate' : `Pagate ${f.pagate} rate su ${f.rate}`;
+  return `<button type="button" class="ceppo${f.concluso ? ' libero' : ''}" data-azione="finanziamento" data-id="${esc(f.id)}" aria-label="${esc(f.etichetta)}: apri">
+<span class="ceppo-capo"><span class="ceppo-nome">${esc(f.etichetta)}</span><span class="ceppo-rata num">€ ${soldi(f.rata)} <small>al mese · g. ${f.giorno}${dove}</small></span></span>
+${disegni.maglie(f.pagate, f.rate, etichetta)}
+<span class="ceppo-piede num"><span>${punto}</span><span class="ceppo-resto">${f.concluso ? 'libero' : `restano <b>€ <span data-up>${soldi(f.residuo)}</span></b>`}</span></span>
+<span class="ceppo-conto num"><span>${conto.join(' · ')}</span>${f.concluso ? '' : `<span>fine: ${meseAnno(f.ultimaRata)}</span>`}</span>
+</button>`;
+}
+
+export function catene(v, registro) {
+  const c = v.catene;
+  const nomi = Object.fromEntries(registro.conti.map((x) => [x.id, x.nome]));
+  const candidati = registro.ricorrenti.filter((e) => e.tipo !== 'finanziamento');
+  const pesi = c.aperte ? `<div class="pesi num">
+<div><div class="etichetta">Ancora da restituire</div><div class="peso">€ <span data-up>${soldi(c.residuo)}</span></div></div>
+<div><div class="etichetta">Esce ogni mese</div><div class="peso">€ <span data-up>${soldi(c.alMese)}</span></div></div>
+<div><div class="etichetta oro">Libero da ogni catena</div><div class="peso testo">${meseAnno(c.liberoDal)}</div></div>
+</div>` : '';
+  return `<section id="catene" class="pannello p">
+<div class="capo" style="margin-bottom: 0; align-items: center">
+<div style="display: flex; align-items: center; gap: 18px; flex: 1 1 320px; min-width: 0">
+${disegni.pallaAlPiede()}
+<div class="titolo">
+<h2>Le catene</h2>
+<p>I finanziamenti: ciò che hai firmato, una maglia per rata. Ogni rata pagata ne spezza una.</p>
+</div>
+</div>
+<div class="azioni"><button type="button" class="btn piccolo primo" data-azione="finanziamento">+ Finanziamento</button></div>
+</div>
+${pesi}
+${c.voci.length ? `<div class="ceppi">${c.voci.map((f) => catena(f, nomi)).join('\n')}</div>` : '<p class="vuoto">Nessuna catena ai polsi. Se firmi un finanziamento, registralo qui: importo finanziato, numero di rate e rata.</p>'}
+<div class="catene-piede">
+<p class="nota">Le rate entrano da sole nella cassa del mese e nei prossimi sei mesi, e smettono dopo l'ultima.${candidati.length ? ' Una rata che hai già tra gli eventi ricorrenti può diventare un finanziamento: sceglila qui accanto e completa le cifre.' : ''}</p>
+${candidati.length ? `<label class="campo"><span>Trasforma un evento ricorrente</span><select id="catene-converti" data-converti><option value="">Scegli quale…</option>${candidati.map((e) => `<option value="${esc(e.id)}">${esc(e.etichetta)} · ${soldi(Math.abs(e.importo))}</option>`).join('')}</select></label>` : ''}
+</div>
+</section>`;
+}
+
 export function fatture(v) {
   const righe = v.fatture.map((f) => `<tr class="tocca" data-azione="fattura" data-id="${esc(f.id)}"><th scope="row"><button type="button" class="legame" style="color: inherit; text-decoration: none; font-size: inherit; font-weight: inherit" data-azione="fattura" data-id="${esc(f.id)}">${esc(f.numero || 'senza numero')}</button></th><td data-e="emessa">${dataBreve(f.emessa) || '—'}</td><td data-e="incassata">${f.incassata ? dataBreve(f.incassata) : '<span class="stato oro">attende</span>'}</td><td class="destra">${soldi(f.importo)}</td><td class="destra rosso" data-e="al fisco">${soldi(f.quota)}</td></tr>`).join('\n');
   const quote = v.fatture.reduce((t, f) => t + f.quota, 0);
@@ -286,8 +357,45 @@ function numero(campo, etichetta, valore, aiuto) {
   return `<label class="campo"><span>${etichetta}</span><input id="patto-${campo}" data-patto="${campo}" inputmode="decimal" autocomplete="off" value="${valore === undefined || valore === null || valore === '' ? '' : esc(String(valore).replace('.', ','))}">${aiuto ? `<small>${aiuto}</small>` : ''}</label>`;
 }
 
+function anno4(campo, etichetta, valore) {
+  return `<label class="campo"><span>${etichetta}</span><input id="storia-${campo}" data-storia="${campo}" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="anno" value="${valore === null || valore === undefined ? '' : esc(valore)}"></label>`;
+}
+
+/** Ciò che l'anno di apertura e quello di iscrizione dicono dell'anno che si sta guardando. */
+function storia(v, p, impostazioni) {
+  const s = storiaAnno(impostazioni, v.anno);
+  const conEnpap = p.cassa === 'enpap' || s.inizioEnpap !== null;
+  const note = [];
+  if (s.inizioAttivita === null) note.push("Scrivi l'anno in cui hai aperto la partita IVA: tengo io il conto dei cinque anni al 5%.");
+  else if (s.annoAttivita === null) note.push(`Nel ${v.anno} la partita IVA non era ancora aperta.`);
+  else if (v.anno <= s.startupFinoAl) note.push(`Il ${v.anno} è il tuo <b>${ordinale(s.annoAttivita)} anno</b> di partita IVA: il 5% vale fino al ${s.startupFinoAl}, dal ${s.startupFinoAl + 1} si passa al 15%.`);
+  else note.push(`Il ${v.anno} è il tuo <b>${ordinale(s.annoAttivita)} anno</b> di partita IVA: i cinque anni al 5% sono finiti con il ${s.startupFinoAl}.`);
+  if (conEnpap) {
+    if (s.inizioEnpap === null) note.push("Scrivi l'anno di iscrizione all'ENPAP: per quell'anno l'acconto non è dovuto, e senza saperlo lo metterei in conto.");
+    else if (s.annoEnpap === null) note.push(`Nel ${v.anno} non eri ancora iscritto all'ENPAP.`);
+    else {
+      const ridotto = v.anno <= s.ridottoFinoAl
+        ? ` Il minimo ridotto a un terzo si può chiedere fino ai redditi ${s.ridottoFinoAl}.`
+        : ` Il minimo ridotto dei primi tre anni è finito con il ${s.ridottoFinoAl}.`;
+      if (s.annoEnpap === 1) note.push(`Il ${v.anno} è l'<b>anno di iscrizione</b> all'ENPAP: niente acconto, i contributi ${v.anno} si versano tutti a saldo il 1° ottobre ${v.anno + 1}.${ridotto}`);
+      else if (s.annoEnpap === 2) note.push(`Il ${v.anno} è il tuo <b>secondo anno</b> di ENPAP: per il ${v.anno - 1} c'era solo il saldo; il primo acconto è quello del 1° marzo ${v.anno + 1}, per i redditi ${v.anno}.${ridotto}`);
+      else note.push(`Il ${v.anno} è il tuo <b>${ordinale(s.annoEnpap)} anno</b> di ENPAP: acconto il 1° marzo e saldo il 1° ottobre dell'anno dopo.${ridotto}`);
+    }
+  }
+  return `<div class="gruppo">
+<div class="etichetta">La tua storia</div>
+<div class="due">
+${anno4('inizioAttivita', 'Partita IVA aperta nel', s.inizioAttivita)}
+${conEnpap ? anno4('inizioEnpap', "Iscritto all'ENPAP dal", s.inizioEnpap) : ''}
+</div>
+${note.map((n) => `<p class="nota">${n}</p>`).join('\n')}
+</div>`;
+}
+
 export function patto(v, registro, archivio) {
-  const p = profiloAnno(registro.profili, v.anno);
+  const p = profiloAnno(registro.profili, v.anno, registro.impostazioni);
+  const s = storiaAnno(registro.impostazioni, v.anno);
+  const auto = p.automatico || {};
   const tutti = Object.keys(registro.profili).map(Number).sort((a, b) => a - b);
   const anni = tutti.filter((a) => a <= v.anno);
   const origine = anni.length ? anni[anni.length - 1] : null;
@@ -299,7 +407,7 @@ export function patto(v, registro, archivio) {
     dettagli = `<div class="due">
 ${menu('enpap-aliquota', 'Soggettivo', ENPAP.aliquoteSoggettivo.map((a) => ({ valore: a, nome: `${percento(a)}%` })), p.enpap.aliquotaSoggettivo)}
 ${menu('enpap-riduzione', 'Minimo', ENPAP.riduzioni.map((r) => ({ valore: r.id, nome: r.label })), p.enpap.riduzione)}
-</div>`;
+</div>${auto.riduzione ? `<p class="nota">I primi tre anni di iscrizione sono finiti con il ${s.ridottoFinoAl}: il minimo è tornato pieno da solo. Se ti spetta un'altra riduzione, sceglila qui.</p>` : ''}${p.enpap.riduzione === 'nuovi-iscritti' && s.annoEnpap !== null && s.annoEnpap > 3 ? `<p class="nota rosso">Sei iscritto dal ${s.inizioEnpap}: il minimo ridotto a un terzo vale solo nei primi tre anni.</p>` : ''}`;
   } else if (p.cassa === 'gestione-separata') {
     dettagli = `<label class="spunta"><input type="checkbox" id="patto-gs-altra" data-patto="gs-altra"${p.gestioneSeparata.altraCassa ? ' checked' : ''}> Ho già un'altra cassa o una pensione (aliquota 24%)</label>`;
   } else if (p.cassa === 'personalizzata') {
@@ -323,11 +431,16 @@ ${numero('altra-minimo', 'Minimo annuo, €', p.personalizzata.minimo)}
 </div>
 ${disegni.pergamena()}
 </div>
-<p class="nota">Regole del ${v.anno}${provenienza}. Ogni scelta vale da quest'anno in poi.${proprie && anni.length > 1 ? ` <button type="button" class="legame" data-azione="patto-eredita">torna alle regole del ${anni[anni.length - 2]}</button>` : ''}</p>
+${storia(v, p, registro.impostazioni)}
+<p class="nota" style="border-top: 1px solid var(--line); padding-top: 14px">Regole del ${v.anno}${provenienza}. Ogni scelta vale da quest'anno in poi.${proprie && anni.length > 1 ? ` <button type="button" class="legame" data-azione="patto-eredita">torna alle regole del ${anni[anni.length - 2]}</button>` : ''}</p>
 <div class="gruppo">
 <div class="etichetta">Regime</div>
 ${scelte('regime', [{ valore: 'forfettario-5', nome: 'Forfettario 5%' }, { valore: 'forfettario-15', nome: 'Forfettario 15%' }, { valore: 'ordinario', nome: 'Ordinario', spento: "Il regime ordinario non è ancora calcolato: arriva in una prossima versione" }], regime)}
-<p class="nota">Il 5% vale per i primi cinque anni di una nuova attività; poi si passa al 15%.</p>
+<p class="nota${p.aliquota === 0.05 && s.annoAttivita !== null && v.anno > s.startupFinoAl ? ' rosso' : ''}">${auto.aliquota
+    ? `I cinque anni al 5% sono finiti con il ${s.startupFinoAl}: dal ${s.startupFinoAl + 1} l'aliquota è passata da sola al 15%.`
+    : p.aliquota === 0.05 && s.annoAttivita !== null && v.anno > s.startupFinoAl
+      ? `Hai aperto nel ${s.inizioAttivita}: il 5% vale solo per i primi cinque anni, fino al ${s.startupFinoAl}.`
+      : 'Il 5% vale per i primi cinque anni di una nuova attività; poi si passa al 15%.'}</p>
 </div>
 ${menu('coefficiente', 'Attività e coefficiente di redditività', COEFFICIENTI.map((c) => ({ valore: c.id, nome: `${percento(c.coeff)}% · ${c.label}` })), p.coefficiente, 'Dipende dal codice ATECO.')}
 <div class="gruppo">
