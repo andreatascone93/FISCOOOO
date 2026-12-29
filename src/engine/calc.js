@@ -1,7 +1,7 @@
 // Calcolo di un anno fiscale in regime forfettario, secondo il principio di cassa:
 // conta ciò che è stato incassato nell'anno e ciò che è stato versato nell'anno.
 
-import { COEFFICIENTI, ENPAP, GESTIONE_SEPARATA, coefficiente, parametriAnno } from './rules.js';
+import { COEFFICIENTI, ENPAP, FORFETTARIO, GESTIONE_SEPARATA, coefficiente, parametriAnno } from './rules.js';
 import { annoDi, euro, somma } from './util.js';
 
 export const PROFILO_PREDEFINITO = {
@@ -16,16 +16,44 @@ export const PROFILO_PREDEFINITO = {
   previsionale: {},
 };
 
+function annoValido(valore) {
+  const n = Number(valore);
+  return Number.isInteger(n) && n >= 1900 && n <= 2200 ? n : null;
+}
+
+/**
+ * La storia di chi tiene il registro, vista da un anno: da quanto è aperta la partita IVA,
+ * da quanto dura l'iscrizione all'ENPAP, e fino a quando valgono le agevolazioni che dipendono dal tempo.
+ * @param {{inizioAttivita?: number, inizioEnpap?: number}} impostazioni
+ */
+export function storiaAnno(impostazioni, anno) {
+  const inizioAttivita = annoValido(impostazioni && impostazioni.inizioAttivita);
+  const inizioEnpap = annoValido(impostazioni && impostazioni.inizioEnpap);
+  return {
+    inizioAttivita,
+    inizioEnpap,
+    // Primo, secondo, terzo anno...; null se l'anno viene prima dell'inizio o l'inizio non è noto.
+    annoAttivita: inizioAttivita !== null && anno >= inizioAttivita ? anno - inizioAttivita + 1 : null,
+    annoEnpap: inizioEnpap !== null && anno >= inizioEnpap ? anno - inizioEnpap + 1 : null,
+    startupFinoAl: inizioAttivita !== null ? inizioAttivita + FORFETTARIO.anniStartup - 1 : null,
+    ridottoFinoAl: inizioEnpap !== null ? inizioEnpap + ENPAP.anniMinimoRidotto - 1 : null,
+  };
+}
+
 /**
  * Profilo valido per un anno: quello dell'anno, o l'ultimo definito prima; per gli anni che vengono
  * prima di ogni scelta vale il primo profilo definito. Sotto a tutto stanno i valori predefiniti.
+ *
+ * Con la storia (anno di apertura, anno di iscrizione) le agevolazioni a tempo finiscono da sole:
+ * una scelta fatta quando spettavano non si trascina negli anni in cui non spettano più.
+ * Una scelta fatta apposta per un anno successivo, invece, resta com'è.
  */
-export function profiloAnno(profili, anno) {
+export function profiloAnno(profili, anno, impostazioni) {
   const tutti = Object.keys(profili || {}).map(Number).sort((a, b) => a - b);
   const anni = tutti.filter((a) => a <= anno);
   const scelto = anni.length ? anni[anni.length - 1] : tutti[0];
   const base = scelto === undefined ? {} : profili[scelto];
-  return {
+  const profilo = {
     ...PROFILO_PREDEFINITO,
     ...base,
     enpap: { ...PROFILO_PREDEFINITO.enpap, ...base.enpap },
@@ -33,6 +61,21 @@ export function profiloAnno(profili, anno) {
     personalizzata: { ...PROFILO_PREDEFINITO.personalizzata, ...base.personalizzata },
     previsionale: { ...base.previsionale },
   };
+  const storia = storiaAnno(impostazioni, anno);
+  // Anno in cui la scelta è stata fatta: se non c'è nessuna scelta, vale come fatta all'inizio.
+  const decisoNel = anni.length ? scelto : -Infinity;
+  const scaduta = (finoAl) => finoAl !== null && anno > finoAl && decisoNel <= finoAl;
+  const automatico = {};
+  if (profilo.aliquota === 0.05 && scaduta(storia.startupFinoAl)) {
+    profilo.aliquota = 0.15;
+    automatico.aliquota = true;
+  }
+  if (profilo.enpap.riduzione === 'nuovi-iscritti' && scaduta(storia.ridottoFinoAl)) {
+    profilo.enpap.riduzione = 'nessuna';
+    automatico.riduzione = true;
+  }
+  if (automatico.aliquota || automatico.riduzione) profilo.automatico = automatico;
+  return profilo;
 }
 
 function controllaRegime(profilo) {
@@ -42,11 +85,12 @@ function controllaRegime(profilo) {
 }
 
 /**
- * Primo anno di attività: il più vecchio tra i profili scelti, le fatture e i versamenti.
+ * Primo anno di attività: il più vecchio tra l'anno di apertura dichiarato, i profili scelti, le fatture e i versamenti.
  * Prima di quell'anno non c'è niente da calcolare, nemmeno i contributi minimi.
  */
 export function primoAnnoAttivo(dati) {
   const anni = [
+    storiaAnno(dati.impostazioni, 0).inizioAttivita,
     ...Object.keys(dati.profili || {}).map(Number),
     ...(dati.fatture || []).map((f) => f.incassata || f.emessa).filter(Boolean).map(annoDi),
     ...(dati.versamenti || []).map((v) => v.annoRif),
@@ -95,7 +139,7 @@ function contributiPersonalizzata(profilo, lordo, redditoNetto) {
  * @param {{profili: object, fatture: object[], versamenti: object[]}} dati
  */
 export function calcolaAnno(anno, dati) {
-  const profilo = profiloAnno(dati.profili, anno);
+  const profilo = profiloAnno(dati.profili, anno, dati.impostazioni);
   controllaRegime(profilo);
   const incassi = incassiAnno(dati.fatture || [], anno);
   const versamenti = dati.versamenti || [];
@@ -167,7 +211,7 @@ export function calcolaAnno(anno, dati) {
  * È la differenza tra il dovuto con e senza quei 100 €, quindi tiene conto di minimi e massimali.
  */
 export function quotaPer100(anno, dati, opzioni = {}) {
-  const profilo = profiloAnno(dati.profili, anno);
+  const profilo = profiloAnno(dati.profili, anno, dati.impostazioni);
   const prima = calcolaAnno(anno, dati).totaleDovuto;
   const finta = { importo: 100, incassata: `${anno}-12-31`, cassa: opzioni.cassa || profilo.cassa, coefficiente: opzioni.coefficiente || profilo.coefficiente };
   const dopo = calcolaAnno(anno, { ...dati, fatture: [...(dati.fatture || []), finta] }).totaleDovuto;

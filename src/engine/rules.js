@@ -28,6 +28,8 @@ export const FORFETTARIO = {
     { id: 'startup', aliquota: 0.05, label: '5%, nuove attività nei primi cinque anni' },
     { id: 'ordinaria', aliquota: 0.15, label: '15%, aliquota ordinaria' },
   ],
+  // Il 5% vale per cinque anni solari: quello di apertura della partita IVA conta come primo, anche se è solo un pezzo.
+  anniStartup: 5,
   // Acconto con metodo storico: 100% dell'imposta dell'anno prima.
   accontoNonDovutoSotto: 51.65,
   accontoUnicaRataFinoA: 257.52,
@@ -70,12 +72,15 @@ export const ENPAP = {
   riduzioni: [
     { id: 'nessuna', minSoggettivo: null, label: 'Minimo pieno' },
     { id: 'ridotto50', minSoggettivo: 428, label: 'Minimo ridotto del 50%' },
-    { id: 'nuovi-iscritti', minSoggettivo: 286, label: 'Iscritto da non oltre tre anni' },
+    { id: 'nuovi-iscritti', minSoggettivo: 286, label: 'Ridotto a un terzo: primi tre anni di iscrizione' },
     { id: 'reddito-basso', minSoggettivo: 172, label: 'Reddito netto sotto 1.712 €' },
   ],
+  // Il minimo ridotto a un terzo si può chiedere per l'anno di iscrizione e per i due successivi.
+  anniMinimoRidotto: 3,
   acconto: { giorno: 1, mese: 3 },
   saldo: { giorno: 1, mese: 10 },
   // Acconto: 70% di soggettivo e integrativo dell'anno prima, più la maternità, mai sotto i minimi.
+  // Per l'anno di iscrizione l'acconto non è dovuto: si versa tutto a saldo, il 1° ottobre dell'anno dopo.
   accontoQuota: 0.7,
 };
 

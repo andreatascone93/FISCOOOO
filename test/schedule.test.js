@@ -105,3 +105,61 @@ test('nessun saldo ENPAP a zero quando l\'acconto copre già il dovuto, e niente
   const voci = scadenze(2027, dati, '2027-03-10');
   assert.deepEqual(voci.filter((v) => v.cassa === 'enpap').map((v) => [v.etichetta, v.stato]), [['Acconto ENPAP', 'pagata']]);
 });
+
+test("ENPAP: per l'anno di iscrizione niente acconto, tutto a saldo; il primo acconto arriva l'anno dopo", () => {
+  const dati = {
+    profili: { 2025: { cassa: 'enpap', coefficiente: 'professionali', aliquota: 0.05 } },
+    impostazioni: { inizioAttivita: 2025, inizioEnpap: 2025 },
+    fatture: [conLordo(2025, 10000), conLordo(2026, 20000)],
+  };
+  // contributi 2025 = 856 di soggettivo minimo (il 10% sarebbe 780) + 200 di integrativo + 130 = 1.186
+  const nel2026 = scadenze(2026, dati, '2026-01-10').filter((v) => v.cassa === 'enpap');
+  assert.deepEqual(nel2026.map((v) => [v.data, v.etichetta, v.annoRif, v.importo]), [['2026-10-01', 'Saldo ENPAP', 2025, 1186]]);
+  assert.match(nel2026[0].nota, /niente acconto/);
+  // nel 2027: acconto per il 2026 (i minimi, 1.052, più alti del 70% dell'anno prima) e poi il saldo di 2.090
+  const nel2027 = scadenze(2027, dati, '2026-12-29').filter((v) => v.cassa === 'enpap');
+  assert.deepEqual(nel2027.map((v) => [v.data, v.etichetta, v.annoRif, v.importo]), [
+    ['2027-03-01', 'Acconto ENPAP', 2026, 1052],
+    ['2027-10-01', 'Saldo ENPAP', 2026, 1038],
+  ]);
+  assert.match(nel2027[0].nota, /primo acconto/);
+  // senza l'anno di iscrizione l'acconto resta, come prima
+  const senza = scadenze(2026, { ...dati, impostazioni: {} }, '2026-01-10').filter((v) => v.cassa === 'enpap');
+  assert.deepEqual(senza.map((v) => v.etichetta), ['Acconto ENPAP', 'Saldo ENPAP']);
+});
+
+test('un acconto in ritardo non si conta due volte: prima resta dovuto, poi confluisce nel saldo', () => {
+  const dati = { profili, fatture: [conLordo(2025, 10000), conLordo(2026, 20000)] };
+  // contributi 2026 = 1.560 + 400 + 130 = 2.090; acconto del 1° marzo 2027 = 1.052, mai registrato
+  const inRitardo = scadenze(2027, dati, '2027-05-01').filter((v) => v.cassa === 'enpap');
+  assert.deepEqual(inRitardo.map((v) => [v.etichetta, v.importo, v.stato]), [['Acconto ENPAP', 1052, 'scaduta'], ['Saldo ENPAP', 1038, 'futura']]);
+  const dopoIlSaldo = scadenze(2027, dati, '2027-10-05').filter((v) => v.cassa === 'enpap');
+  assert.deepEqual(dopoIlSaldo.map((v) => [v.etichetta, v.importo, v.stato]), [['Saldo ENPAP', 2090, 'scaduta']]);
+});
+
+test('i versamenti chiudono la scadenza più vicina, e quelli fuori piano restano scritti', () => {
+  const dati = {
+    profili: { 2024: { cassa: 'nessuna', coefficiente: 'professionali', aliquota: 0.05 } },
+    fatture: [conLordo(2024, 20000), conLordo(2025, 20000)],
+    versamenti: [
+      { id: 'a', data: '2025-12-01', tipo: 'imposta-acconto', annoRif: 2025, importo: 400 },
+      { id: 'b', data: '2025-09-10', tipo: 'previdenza-acconto', cassa: 'gestione-separata', annoRif: 2025, importo: 600 },
+    ],
+  };
+  // imposta 2024 = 780: due acconti da 390 nel 2025; ne è stato versato uno solo, a dicembre
+  const voci = scadenze(2025, dati, '2026-12-29');
+  assert.deepEqual(voci.map((v) => [v.data, v.etichetta, v.importo, v.stato]), [
+    ['2025-06-30', 'Saldo imposta sostitutiva', 780, 'scaduta'],
+    ['2025-09-10', 'Acconto Gestione Separata', 600, 'pagata'],
+    ['2025-12-01', 'II acconto imposta sostitutiva', 400, 'pagata'],
+  ]);
+  assert.equal(voci[1].fuoriPiano, true);
+  assert.equal(voci[2].versamento, 'a');
+  // il primo acconto, mai versato, non è più un debito a sé: il saldo 2025 lo ha già dentro
+  const saldo = scadenze(2026, dati, '2026-12-29').find((v) => v.tipo === 'imposta-saldo');
+  assert.equal(saldo.importo, 350); // (15.600 - 600 di contributi versati nel 2025) x 5% = 750; meno i 400 versati
+  // un solo versamento che copre entrambe le rate le chiude tutte e due
+  const insieme = { ...dati, versamenti: [{ id: 'c', data: '2025-11-28', tipo: 'imposta-acconto', annoRif: 2025, importo: 780 }] };
+  const acconti = scadenze(2025, insieme, '2025-12-10').filter((v) => v.tipo === 'imposta-acconto');
+  assert.deepEqual(acconti.map((v) => [v.etichetta, v.importo, v.stato]), [['II acconto imposta sostitutiva', 780, 'pagata']]);
+});
