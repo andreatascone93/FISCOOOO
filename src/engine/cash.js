@@ -120,6 +120,9 @@ function meseDiCompetenza(movimento) {
  * uno abbinato a una fattura non si somma due volte alle entrate; i giroconti (ricariche,
  * saldo della carta) e i pagamenti di tributi non contano tra le altre uscite.
  *
+ * Una carta con "addebito" si conta quando il conto la paga: nel mese in cui arriva l'addebito
+ * i suoi eventi ricorrenti e le sue singole spese sono già lì dentro, e non si sommano di nuovo.
+ *
  * @param {{fatture, ricorrenti, movimenti, scadenze, quota}} dati
  *   scadenze = voci già calcolate per quell'anno; quota = funzione (fattura) => euro da accantonare
  */
@@ -136,11 +139,15 @@ export function cassaMese(anno, mese, dati) {
       .map((m) => ({ data: m.data, etichetta: m.descrizione || m.etichetta || 'Entrata', importo: m.importo, movimento: m.id, conto: m.conto })),
   ].sort((a, b) => a.data.localeCompare(b.data));
 
+  const soloAddebito = new Set((dati.conti || []).filter((c) => c.addebito).map((c) => c.id));
+  const pagate = new Set(movimenti.filter((m) => m.perCarta && nelMese(m.data)).map((m) => m.perCarta));
+
   const ricorrenti = (dati.ricorrenti || [])
     .filter((e) => cadeNelMese(e, anno, mese))
     .map((e) => {
       const addebiti = movimenti.filter((m) => m.ricorrente && m.ricorrente === e.id && meseDiCompetenza(m) === chiave);
       const previsto = -Math.abs(e.importo);
+      const compreso = soloAddebito.has(e.conto) && pagate.has(e.conto);
       return {
         evento: e.id,
         data: addebiti.length ? addebiti[0].data : data(anno, mese, e.giorno || 1),
@@ -148,8 +155,8 @@ export function cassaMese(anno, mese, dati) {
         etichetta: e.etichetta,
         conto: e.conto,
         previsto,
-        importo: addebiti.length ? euro(somma(addebiti, (m) => m.importo)) : previsto,
-        stato: addebiti.length ? 'addebitato' : 'previsto',
+        importo: compreso ? 0 : addebiti.length ? euro(somma(addebiti, (m) => m.importo)) : previsto,
+        stato: compreso ? 'compreso' : addebiti.length ? 'addebitato' : 'previsto',
         rateRimaste: rateRimaste(e, anno, mese),
         rata: rataDelMese(e, anno, mese),
         finanziamento: e.tipo === 'finanziamento',
@@ -158,8 +165,8 @@ export function cassaMese(anno, mese, dati) {
     .sort((a, b) => a.giorno - b.giorno);
 
   const altreUscite = movimenti
-    .filter((m) => m.importo < 0 && nelMese(m.data) && !m.ricorrente && !m.giroconto && !m.tributo)
-    .map((m) => ({ data: m.data, etichetta: m.descrizione || m.etichetta || 'Uscita', importo: m.importo, movimento: m.id, conto: m.conto }))
+    .filter((m) => m.importo < 0 && nelMese(m.data) && !m.ricorrente && !m.giroconto && !m.tributo && (m.perCarta || !soloAddebito.has(m.conto)))
+    .map((m) => ({ data: m.data, etichetta: m.descrizione || m.etichetta || 'Uscita', importo: m.importo, movimento: m.id, conto: m.perCarta || m.conto }))
     .sort((a, b) => a.data.localeCompare(b.data));
 
   const tributi = (dati.scadenze || [])

@@ -22,6 +22,9 @@ horror elegante, numeri sempre leggibili.
 - **Le carte**: ogni conto o carta ha il suo arcano e il suo budget. Gli estratti
   conto in CSV si importano e i movimenti vengono riconosciuti da soli: giroconti,
   tributi, ricorrenti, incassi di fatture.
+- **La banca**: con il [servizio privato](servizio-banca/README.md) i movimenti entrano da soli e il telefono avvisa
+  quando arriva un accredito. Una carta di credito si può contare quando il conto la paga, senza contare due volte
+  gli abbonamenti che contiene; se la si collega direttamente, contano le singole spese.
 - **Il patto**: le regole fiscali anno per anno. Si sceglie, non si spiega.
   Con l'anno di apertura della partita IVA e quello di iscrizione alla cassa l'app
   sa in che anno ci si trova: il 5% finisce da solo dopo il quinto anno, il minimo
@@ -50,6 +53,7 @@ src/engine/   calcoli puri: regole, imposta, scadenze, cassa, lettura CSV, abbin
 src/app/      schermate, finestre, archivio, illustrazioni, app da scrivania
 src/styles/   la Cripta
 test/         prove del motore
+servizio-banca/  il servizio che legge le banche (Cloudflare Workers), indipendente dall'app
 ```
 
 Le regole dell'anno (aliquote, minimi, scadenze, proroghe) stanno in
@@ -65,6 +69,6 @@ npm test                       # node --test, Node 20 o successivo
 ## Limiti
 
 - Il regime ordinario non è calcolato.
-- Il collegamento diretto con la banca non c'è ancora: i movimenti entrano da file.
+- Il collegamento con la banca passa da un servizio da accendere a parte (`servizio-banca/`); senza, i movimenti entrano da file.
 - Le cifre sono calcoli, non una dichiarazione: prima di versare vale sempre il
   controllo del commercialista.

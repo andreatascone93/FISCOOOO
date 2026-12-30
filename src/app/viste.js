@@ -176,7 +176,7 @@ export function cassa(v) {
   const m = v.cassa;
   const battito = polso(m);
   const rata = (r) => (r.rata ? ` <span class="fatto">· rata ${r.rata.numero} di ${r.rata.di}${r.rata.numero === r.rata.di ? ", l'ultima" : ''}</span>` : '');
-  const ricorrenti = m.ricorrenti.map((r) => `<button type="button" class="voce" data-azione="${r.finanziamento ? 'finanziamento' : 'ricorrente'}" data-id="${esc(r.evento)}"><span><span class="g">g. ${r.giorno}</span> · ${esc(r.etichetta)}${r.stato === 'addebitato' ? ' <span class="fatto">· addebitato</span>' : ''}${rata(r)}</span><span>${soldi(Math.abs(r.importo))}</span></button>`).join('\n');
+  const ricorrenti = m.ricorrenti.map((r) => `<button type="button" class="voce" data-azione="${r.finanziamento ? 'finanziamento' : 'ricorrente'}" data-id="${esc(r.evento)}"><span><span class="g">g. ${r.giorno}</span> · ${esc(r.etichetta)}${r.stato === 'addebitato' ? ' <span class="fatto">· addebitato</span>' : r.stato === 'compreso' ? ' <span class="fatto">· nell’addebito della carta</span>' : ''}${rata(r)}</span><span${r.stato === 'compreso' ? ' class="muto"' : ''}>${soldi(Math.abs(r.stato === 'compreso' ? r.previsto : r.importo))}</span></button>`).join('\n');
   const incassi = m.entrate.filter((e) => e.fattura).length;
   const percentuale = m.totaleEntrate > 0 && m.quotaFisco > 0 ? ` (${String(Math.round((m.quotaFisco / m.entrate.filter((e) => e.fattura).reduce((t, e) => t + e.importo, 0)) * 1000) / 10).replace('.', ',')}%)` : '';
   const tributi = m.tributi.filter((t) => t.stato !== 'pagata');
@@ -211,6 +211,7 @@ ${tributi.length ? `<div class="avviso sangue">Questo mese l'Esattore passa a ri
 
 function riconosciuto(m, registro) {
   if (m.giroconto) return '<span class="stato muto">giroconto</span>';
+  if (m.perCarta) return `<span class="stato oro">addebito ${esc((registro.conti.find((c) => c.id === m.perCarta) || {}).nome || 'carta')}</span>`;
   if (m.tributo) return '<span class="stato rosso">tributo</span>';
   if (m.ricorrente) {
     const e = registro.ricorrenti.find((x) => x.id === m.ricorrente);
@@ -223,13 +224,24 @@ function riconosciuto(m, registro) {
   return '<span class="stato muto">—</span>';
 }
 
-export function carte(v, registro) {
+/** Che cosa dice il bottone della banca. */
+function statoBanca(b) {
+  if (b.stato === 'leggo') return 'Banca: leggo…';
+  if (b.stato === 'errore') return 'Banca: da guardare';
+  const conti = b.rapporto ? b.rapporto.conti : [];
+  if (b.stato !== 'pronta' || !conti.length) return 'Collega la banca';
+  if (conti.some((c) => c.errore === 'scaduto')) return 'Banca: da ricollegare';
+  const ultima = conti.map((c) => c.aggiornato).filter(Boolean).sort().pop();
+  return ultima ? `Banca: letta ${new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ultima))}` : 'Banca collegata';
+}
+
+export function carte(v, registro, banca = { stato: 'spenta' }) {
   const conti = registro.conti;
   const nomi = Object.fromEntries(conti.map((c) => [c.id, c.nome]));
   const mazzo = conti.map((c) => {
     const s = v.spese[c.id] || { totale: 0, fisse: 0, variabili: 0 };
     const quota = c.budget ? Math.round((s.totale / c.budget) * 100) : null;
-    const ultimo = registro.movimenti.filter((m) => m.conto === c.id && m.origine === 'file').map((m) => m.data).sort().pop();
+    const ultimo = registro.movimenti.filter((m) => m.conto === c.id && (m.origine === 'file' || m.origine === 'banca')).map((m) => m.data).sort().pop();
     return `<button type="button" class="arcano" data-azione="conto" data-id="${esc(c.id)}" aria-label="${esc(c.nome)}: apri">
 <div class="arc">${disegni.tarocco(c.arcano)}</div>
 <div class="dati">
@@ -238,7 +250,7 @@ export function carte(v, registro) {
 <div class="speso num">€ <span data-up>${soldi(s.totale)}</span></div>
 <div class="piccolo num">${c.budget ? `su ${soldi(c.budget)} di budget` : 'uscite del mese, senza budget'}${s.variabili && s.fisse ? ` · ${soldi(s.fisse)} fisse` : ''}</div>
 ${c.budget ? `<div class="barra${quota > 100 ? ' oltre' : ''}" role="img" aria-label="Speso il ${quota} per cento del budget"><i style="width: ${Math.min(100, quota)}%"></i></div>` : ''}
-<div class="piccolo">${ultimo ? `ultimo movimento importato: ${dataBreve(ultimo)}` : 'alimentata a mano'}</div>
+<div class="piccolo">${c.addebito ? 'contata quando il conto la paga' : ultimo ? `ultimo movimento importato: ${dataBreve(ultimo)}` : 'alimentata a mano'}</div>
 </div>
 </button>`;
   }).join('\n');
@@ -250,7 +262,7 @@ ${c.budget ? `<div class="barra${quota > 100 ? ' oltre' : ''}" role="img" aria-l
 <p>${conti.length ? `${NUMERI[conti.length] || `${conti.length} arcani, ${conti.length} modi`} in cui il denaro prende congedo. Uscite di ${nomeMese(v.cassa.anno, v.cassa.mese)}.` : 'Ogni conto e ogni carta ha il suo arcano.'}</p>
 </div>
 <div class="azioni">
-<span class="targa spenta" title="Il collegamento diretto con la banca arriverà in una prossima versione">collegamento con la banca: in arrivo</span>
+<button type="button" class="btn piccolo" data-azione="banca">${statoBanca(banca)}</button>
 <button type="button" class="btn piccolo primo" data-azione="importa"${conti.length ? '' : ' disabled'}>Importa movimenti</button>
 <button type="button" class="btn piccolo" data-azione="conto">+ Carta o conto</button>
 </div>

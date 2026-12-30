@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fiscoooo-banca",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  // Quattro letture al giorno: è il massimo che molte banche concedono quando nessuno è davanti allo schermo.
+  // Gli orari sono UTC: in Italia 7, 11, 15 e 19 d'inverno, un'ora dopo d'estate.
+  "triggers": { "crons": ["0 6,10,14,18 * * *"] },
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV" },
+    { "binding": "BANCA" }
+  ]
+}
