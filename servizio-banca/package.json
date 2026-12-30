@@ -1,0 +1,26 @@
+{
+  "name": "fiscoooo-banca",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Servizio privato di FISCOOOO: legge i movimenti dalle banche e avvisa quando arriva un bonifico.",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "node --test test/*.test.js",
+    "prova": "wrangler deploy --dry-run --outdir .wrangler/prova && node prove/giro-completo.mjs"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.5.0"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "PAROLA": {
+        "description": "La parola d'ordine del servizio: inventane una lunga, almeno 14 caratteri, e conservala. Serve per entrare nella pagina del servizio e protegge la chiave della banca."
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ import * as disegni from './disegni.js';
 import * as viste from './viste.js';
 import * as finestre from './finestre.js';
 import { accendi, contaAllaRovescia, evoca } from './effetti.js';
+import { banca, leggiBanca } from './banca.js';
 import { apriApp, installa, preparaScrivania, scrivania, segnaScadenza } from './scrivania.js';
 
 const app = document.getElementById('app');
@@ -39,6 +40,18 @@ const contesto = {
     setTimeout(() => { if (vista.messaggio === testo) { vista.messaggio = null; disegna(); } }, 7000);
   },
 };
+
+/** Legge la banca, ma solo sul registro vero e quando l'archivio ha confermato ciò che contiene. */
+async function guardaBanca(daBottone = false) {
+  const vero = archivioVero || archivio;
+  if (!vero || vero.stato.tipo !== 'privato' || !vero.stato.confermato || vero.stato.errore) return;
+  const esito = await leggiBanca({ archivio: vero, oggi: oggiIso(), alCambio: disegna });
+  if (esito && esito.movimenti) {
+    contesto.avvisa(`Dalla banca: ${esito.movimenti} ${esito.movimenti === 1 ? 'movimento nuovo' : 'movimenti nuovi'}${esito.incassate ? `, ${esito.incassate} ${esito.incassate === 1 ? 'fattura incassata' : 'fatture incassate'}` : ''}.`);
+  } else if (daBottone && esito) contesto.avvisa('Dalla banca: niente di nuovo.');
+  else if (daBottone && banca.stato !== 'pronta') finestre.apriBanca(contesto);
+}
+contesto.rileggiBanca = () => { guardaBanca(true); };
 
 function staScrivendo(el) {
   const attivo = document.activeElement;
@@ -87,7 +100,7 @@ function disegna() {
     metti('motto', viste.motto());
     metti('scadenze', viste.scadenze(v));
     metti('cassa', viste.cassa(v));
-    metti('carte', viste.carte(v, registro));
+    metti('carte', viste.carte(v, registro, banca));
     metti('catene', viste.catene(v, registro));
     metti('fatture', viste.fatture(v));
     metti('patto', viste.patto(v, registro, archivio));
@@ -185,6 +198,7 @@ const azioni = {
   movimento: (d) => finestre.apriMovimento(contesto, d.id),
   conto: (d) => finestre.apriConto(contesto, d.id),
   importa: () => finestre.apriImporta(contesto),
+  banca: () => finestre.apriBanca(contesto),
   esporta: () => finestre.apriEsporta(contesto),
   'importa-registro': () => finestre.apriImportaRegistro(contesto),
   svuota: () => finestre.apriSvuota(contesto),
@@ -261,6 +275,15 @@ async function avvia(caldo = {}) {
   disegna();
   archivio = await apriArchivio(disegna);
   disegna();
+  // La banca si guarda appena il registro è confermato, poi ogni mezz'ora finché la pagina resta aperta.
+  let giri = 0;
+  const attesaBanca = setInterval(() => {
+    giri += 1;
+    const vero = archivioVero || archivio;
+    if (vero.stato.confermato) guardaBanca();
+    if (vero.stato.confermato || giri > 120) clearInterval(attesaBanca);
+  }, 1000);
+  setInterval(() => { if (!document.hidden) guardaBanca(); }, 30 * 60000);
   if (caldo.bozza) {
     const quandoPronto = setInterval(() => {
       if (!archivio.stato.pronto) return;

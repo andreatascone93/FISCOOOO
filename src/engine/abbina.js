@@ -13,6 +13,8 @@ const PAROLE_VUOTE = new Set([
   'payment', 'purchase', 'card', 'con', 'per', 'dal', 'alla', 'casa',
 ]);
 
+const PAROLE_DEBOLI = new Set(['affitto', 'finanziamento', 'abbonamento', 'rata', 'canone']);
+
 function paroleUtili(testo) {
   return pulisci(testo).split(' ').filter((p) => p.length >= 4 && !PAROLE_VUOTE.has(p) && !/^\d+$/.test(p));
 }
@@ -60,7 +62,7 @@ function ricorrenzePossibili(evento, movimento) {
  * @param {object[]} movimenti da abbinare: { data, importo, descrizione, conto }
  * @param {{ricorrenti, fatture, conti, esistenti}} contesto esistenti = movimenti già in archivio
  * @returns {object[]} copie dei movimenti con, quando riconosciuti:
- *   ricorrente + competenza, fattura (+ incassaFattura se va segnata incassata), tributo, giroconto, e il motivo
+ *   ricorrente + competenza, perCarta (l'addebito di una carta seguita solo dal conto), fattura (+ incassaFattura se va segnata incassata), tributo, giroconto, e il motivo
  */
 export function abbina(movimenti, contesto = {}) {
   const ricorrenti = contesto.ricorrenti || [];
@@ -71,12 +73,18 @@ export function abbina(movimenti, contesto = {}) {
 
   return [...movimenti].sort((a, b) => a.data.localeCompare(b.data)).map((originale) => {
     const m = { ...originale };
-    if (m.ricorrente || m.fattura || m.tributo || m.manuale) return m;
+    if (m.ricorrente || m.fattura || m.tributo || m.perCarta || m.manuale) return m;
     const testo = pulisci(m.descrizione);
 
     // Giroconto: ricariche e saldo di un'altra carta che è già tenuta nel registro.
     if (!m.giroconto) {
       const altro = conti.find((c) => c.id !== m.conto && nomiDelConto(c).some((n) => testo.includes(n)));
+      if (altro && altro.addebito && m.importo < 0) {
+        // Una carta seguita solo dal conto: le sue spese si contano qui, tutte insieme, quando vengono pagate.
+        m.perCarta = altro.id;
+        m.motivo = `addebito di ${altro.nome}`;
+        return m;
+      }
       if (altro) { m.giroconto = true; m.motivo = `movimento verso ${altro.nome}`; }
     }
     if (m.giroconto) return m;
@@ -95,19 +103,24 @@ export function abbina(movimenti, contesto = {}) {
         const differenza = Math.abs(Math.abs(m.importo) - atteso);
         const parole = [...(e.parole || []), ...paroleUtili(e.etichetta)];
         const nomina = parole.some((p) => testo.includes(pulisci(p)));
+        const comuni = pulisci(e.etichetta).split(' ').filter((p) => PAROLE_DEBOLI.has(p));
         for (const r of ricorrenzePossibili(e, m)) {
           if (occupate.has(`${e.id}|${r.competenza}`)) continue;
           const importoGiusto = differenza <= Math.max(0.01, atteso * 0.01);
-          const valido = nomina ? differenza <= atteso * 0.3 : importoGiusto && r.scarto <= 6;
+          // Il giorno scritto nel registro può essere approssimativo: se l'importo è identico bastano
+          // una parola comune ("affitto") o dei centesimi, che raramente coincidono per caso.
+          const accenna = importoGiusto && comuni.some((p) => ` ${testo} `.includes(` ${p} `));
+          const centesimi = differenza < 0.005 && atteso % 1 !== 0 && Boolean(e.conto) && e.conto === m.conto;
+          const valido = nomina ? differenza <= atteso * 0.3 : importoGiusto && (r.scarto <= 6 || accenna || centesimi);
           if (!valido) continue;
-          const punteggio = (nomina ? 100 : 0) + (importoGiusto ? 50 : 0) - r.scarto - differenza;
+          const punteggio = (nomina ? 100 : 0) + (importoGiusto ? 50 : 0) + (accenna ? 20 : 0) - r.scarto - differenza;
           if (!scelto || punteggio > scelto.punteggio) scelto = { evento: e, ...r, punteggio, nomina };
         }
       }
       if (scelto) {
         m.ricorrente = scelto.evento.id;
         m.competenza = scelto.competenza;
-        m.motivo = scelto.nomina ? `riconosciuto dal nome: ${scelto.evento.etichetta}` : `stesso importo e giorno di ${scelto.evento.etichetta}`;
+        m.motivo = scelto.nomina ? `riconosciuto dal nome: ${scelto.evento.etichetta}` : `stesso importo di ${scelto.evento.etichetta}`;
         occupate.add(`${scelto.evento.id}|${scelto.competenza}`);
       }
       return m;

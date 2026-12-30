@@ -1,9 +1,10 @@
 // Le finestre in cui si scrive nel registro: fatture, versamenti, eventi ricorrenti, movimenti, carte,
 // e quelle per importare un estratto conto o portare il registro dentro e fuori.
 
-import { CASSE, COEFFICIENTI, abbina, conImpronta, movimentiDaCsv, parolaChiave, pianoFinanziamento, soloNuovi } from '../engine/index.js';
+import { CASSE, COEFFICIENTI, abbina, conImpronta, destinazioni, movimentiDaCsv, parolaChiave, pianoFinanziamento, soloNuovi } from '../engine/index.js';
 import { esc, soldi, dataBreve, nomeMese, numeroDaCampo, idNuovo, plurale, percento } from './formati.js';
 import { ARCANI } from './disegni.js';
+import { CONNETTORE, banca, nonDallaBanca, scriviMovimenti, senzaAppunti, spiegaBanca } from './banca.js';
 import { registroDaTesto, registroInTesto, registroVuoto } from './archivio.js';
 
 let radice = null;
@@ -394,14 +395,14 @@ export function apriMovimento(ctx, id, iniziali) {
   const registro = archivio.registro;
   const esistente = id ? registro.movimenti.find((m) => m.id === id) : null;
   const legame = esistente
-    ? (esistente.ricorrente ? `ric:${esistente.ricorrente}` : esistente.fattura ? `fat:${esistente.fattura}` : esistente.tributo ? 'tributo' : esistente.giroconto ? 'giroconto' : '')
+    ? (esistente.ricorrente ? `ric:${esistente.ricorrente}` : esistente.fattura ? `fat:${esistente.fattura}` : esistente.tributo ? 'tributo' : esistente.giroconto ? 'giroconto' : esistente.perCarta ? `carta:${esistente.perCarta}` : '')
     : '';
   const anno = (esistente ? esistente.data : oggi).slice(0, 4);
   const fatture = registro.fatture.filter((f) => (f.incassata || f.emessa || '').startsWith(anno) || (esistente && esistente.fattura === f.id));
   modulo({
     chiave: 'movimento', argomento: id || null,
     titolo: esistente ? 'Movimento' : 'Nuovo movimento',
-    testo: esistente && esistente.origine === 'file' ? "Arrivato da un estratto conto. Se l'abbinamento è sbagliato, correggilo qui: la prossima volta me ne ricordo." : 'Una spesa o un’entrata fuori dagli eventi ricorrenti.',
+    testo: esistente && (esistente.origine === 'file' || esistente.origine === 'banca') ? "Arrivato dalla banca. Se l'abbinamento è sbagliato, correggilo qui: la prossima volta me ne ricordo." : 'Una spesa o un’entrata fuori dagli eventi ricorrenti.',
     campi: [
       { id: 'verso', etichetta: 'Verso', tipo: 'scelta', opzioni: [{ valore: 'uscita', nome: 'Uscita' }, { valore: 'entrata', nome: 'Entrata' }], meta: true },
       { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
@@ -415,6 +416,7 @@ export function apriMovimento(ctx, id, iniziali) {
           ...registro.ricorrenti.map((e) => ({ valore: `ric:${e.id}`, nome: `Evento ricorrente: ${e.etichetta}` })),
           ...fatture.map((f) => ({ valore: `fat:${f.id}`, nome: `Incasso della fattura ${f.numero || ''} (${soldi(f.importo)})` })),
           { valore: 'tributo', nome: 'Pagamento di un tributo (già contato nelle scadenze)' },
+          ...registro.conti.filter((c) => c.addebito || (esistente && esistente.perCarta === c.id)).map((c) => ({ valore: `carta:${c.id}`, nome: `Addebito della carta ${c.nome}` })),
           { valore: 'giroconto', nome: 'Giroconto tra i miei conti e le mie carte' },
         ],
       },
@@ -424,6 +426,7 @@ export function apriMovimento(ctx, id, iniziali) {
       const m = { id: esistente ? esistente.id : idNuovo(), data: v.data, importo: v.verso === 'entrata' ? v.importo : -v.importo, descrizione: v.descrizione, origine: esistente ? esistente.origine : 'mano', manuale: true };
       if (v.conto) m.conto = v.conto;
       if (esistente && esistente.impronta) m.impronta = esistente.impronta;
+      if (esistente && esistente.banca) m.banca = esistente.banca;
       const scelta = v.legame || '';
       if (scelta.startsWith('ric:')) {
         m.ricorrente = scelta.slice(4);
@@ -438,10 +441,22 @@ export function apriMovimento(ctx, id, iniziali) {
         m.tributo = true;
       } else if (scelta === 'giroconto') {
         m.giroconto = true;
+      } else if (scelta.startsWith('carta:')) {
+        m.perCarta = scelta.slice(6);
       }
       return archivio.salvaMovimenti([m]);
     },
-    elimina: esistente ? { nome: 'Elimina', azione: () => archivio.eliminaMovimenti([esistente.id]) } : null,
+    elimina: esistente ? {
+      nome: 'Elimina',
+      azione: async () => {
+        // Un movimento della banca tolto a mano non deve tornare alla prossima lettura.
+        if (esistente.banca) {
+          const memoria = (registro.impostazioni && registro.impostazioni.banca) || {};
+          await archivio.salvaImpostazioni({ ...registro.impostazioni, banca: { ...memoria, scartati: [...(memoria.scartati || []), esistente.banca].slice(-400) } });
+        }
+        await archivio.eliminaMovimenti([esistente.id]);
+      },
+    } : null,
   });
 }
 
@@ -461,12 +476,14 @@ export function apriConto(ctx, id, iniziali) {
       { id: 'tipo', etichetta: 'Che cos’è', tipo: 'scelta', opzioni: [{ valore: 'conto', nome: 'Conto' }, { valore: 'carta', nome: 'Carta' }], meta: true },
       { id: 'arcano', etichetta: 'Arcano', tipo: 'scelta', opzioni: ARCANI.map((a) => ({ valore: a.id, nome: a.nome })), meta: true },
       { id: 'budget', etichetta: 'Budget del mese, €', tipo: 'soldi', positivo: true, aiuto: 'Quanto vuoi spenderci al mese. Vuoto se non ha un tetto.' },
+      { id: 'addebito', etichetta: 'È una carta di credito: contala quando il conto la paga', tipo: 'spunta' },
     ],
     valori: iniziali || esistente || { tipo: registro.conti.length ? 'carta' : 'conto', arcano: libero },
     salva: (v) => {
       const c = { id: esistente ? esistente.id : idNuovo(), nome: v.nome, tipo: v.tipo, arcano: v.arcano };
       if (v.descrizione) c.descrizione = v.descrizione;
       if (v.budget) c.budget = v.budget;
+      if (v.addebito && v.tipo === 'carta') c.addebito = true;
       return archivio.salva('conti', c);
     },
     elimina: esistente ? { nome: 'Elimina', azione: () => archivio.elimina('conti', esistente.id) } : null,
@@ -485,6 +502,7 @@ async function leggiFile(file) {
 function motivoBreve(m, registro) {
   if (m.giroconto) return 'giroconto';
   if (m.tributo) return 'tributo';
+  if (m.perCarta) return 'addebito della carta';
   if (m.ricorrente) return (registro.ricorrenti.find((e) => e.id === m.ricorrente) || {}).etichetta || 'evento ricorrente';
   if (m.fattura) return `fattura ${(registro.fatture.find((f) => f.id === m.fattura) || {}).numero || ''}`;
   return '—';
@@ -513,7 +531,7 @@ export function apriImporta(ctx) {
     const conto = registro.conti.find((c) => c.id === sceltaConto.value);
     const letto = movimentiDaCsv(stato.testo, { carta: conto && conto.tipo === 'carta', usciteInPositivo: stato.inverti });
     const tutti = conImpronta(letto.movimenti, conto ? conto.id : undefined);
-    const nuovi = soloNuovi(tutti, registro.movimenti);
+    const nuovi = nonDallaBanca(soloNuovi(tutti, registro.movimenti), registro.movimenti);
     stato.pronti = abbina(nuovi, { ricorrenti: registro.ricorrenti, fatture: registro.fatture, conti: registro.conti, esistenti: registro.movimenti });
     const quanti = (prova) => stato.pronti.filter(prova).length;
     const riconosciuti = [
@@ -551,19 +569,57 @@ ${stato.pronti.length ? `<div class="scorri"><table class="t" style="min-width: 
     vai.disabled = true;
     vai.textContent = 'Scrivo nel registro…';
     try {
-      const righe = stato.pronti.map(({ motivo, incassaFattura, ...m }) => ({ ...m, id: idNuovo(), origine: 'file' }));
-      await archivio.salvaMovimenti(righe);
-      for (const m of stato.pronti.filter((x) => x.incassaFattura)) {
-        const f = registro.fatture.find((x) => x.id === m.fattura);
-        if (f && !f.incassata) await archivio.salva('fatture', { ...f, incassata: m.data });
-      }
-      const incassate = stato.pronti.filter((x) => x.incassaFattura).length;
+      const righe = stato.pronti.map((m) => ({ ...senzaAppunti(m), id: idNuovo(), origine: 'file' }));
+      const incassate = await scriviMovimenti(archivio, righe, stato.pronti);
       chiudi();
       ctx.avvisa(`${plurale(righe.length, 'movimento importato', 'movimenti importati')}${incassate ? `, ${plurale(incassate, 'fattura segnata come incassata', 'fatture segnate come incassate')}` : ''}.`);
     } catch (errore) {
       aperta.occupata = false;
       vai.disabled = false;
       mostraErrore('Non sono riuscito a scrivere i movimenti. Riprova tra poco.');
+    }
+  });
+}
+
+const quandoLetto = (iso) => (iso ? new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : 'mai');
+const GUASTI = { scaduto: 'autorizzazione scaduta: ricollega la banca', limite: 'la banca ha chiuso le letture di oggi', banca: "la banca non ha risposto all'ultima lettura" };
+
+/** Le banche collegate: dove finiscono i loro movimenti, quando sono state lette, che cosa sta arrivando. */
+export function apriBanca(ctx) {
+  const { archivio } = ctx;
+  const registro = archivio.registro;
+  const r = banca.rapporto;
+  if (!r || !r.conti.length) {
+    const testo = r ? 'Il servizio risponde, ma non ha ancora una banca collegata.' : banca.stato === 'errore' || banca.codice ? spiegaBanca(banca.codice) : 'Il collegamento non è ancora acceso.';
+    monta(`<h2 id="finestra-titolo">La banca</h2>
+<p>${esc(testo)}</p>
+<p class="nota">I movimenti di conto e carte possono entrare da soli, in sola lettura, tramite un servizio privato che appartiene solo a te. <a href="https://github.com/andreatascone93/FISCOOOO/tree/main/servizio-banca#readme" target="_blank" rel="noopener" style="color: var(--gold)">La guida per accenderlo</a></p>
+<p class="nota">In Claude il connettore deve chiamarsi <b>${esc(CONNETTORE)}</b>. Intanto i file CSV funzionano come sempre.</p>
+<div class="piede"><div></div><div><button type="button" class="btn" data-chiudi>Chiudi</button><button type="button" class="btn pieno" id="ban-rileggi">Rileggi</button></div></div>`);
+    radice.querySelector('#ban-rileggi').addEventListener('click', () => { chiudi(); ctx.rileggiBanca(); });
+    return;
+  }
+  const memoria = (registro.impostazioni && registro.impostazioni.banca) || {};
+  const verso = destinazioni(r.conti, registro.conti, memoria.verso);
+  monta(`<h2 id="finestra-titolo">La banca</h2>
+<p class="nota">Il servizio guarda le banche quattro volte al giorno; qui arriva ciò che ha letto. Scegli sotto quale arcano finisce ogni conto.</p>
+${r.conti.map((c, i) => `<label class="campo"><span>${esc(c.banca)}${c.nome && c.nome !== c.banca ? ` · ${esc(c.nome)}` : ''}</span><select data-conto-banca="${i}"><option value="">Lascialo fuori</option>${registro.conti.map((k) => `<option value="${esc(k.id)}"${verso[c.id] === k.id ? ' selected' : ''}>${esc(k.nome)}</option>`).join('')}</select></label>
+<p class="nota${c.errore ? ' rosso' : ''}">letto: ${esc(quandoLetto(c.aggiornato))}${c.scade ? ` · autorizzato fino al ${esc(dataBreve(c.scade.slice(0, 10)))}` : ''}${c.errore ? ` · ${esc(GUASTI[c.errore] || c.errore)}` : ''}${c.attesa.length ? `<br>In arrivo, non ancora contabilizzato: ${c.attesa.map((m) => `<b class="num">${m.importo > 0 ? '+ ' : '− '}${soldi(Math.abs(m.importo))}</b>`).join(', ')}` : ''}</p>`).join('\n')}
+${r.indirizzo ? `<p class="nota">Aspetti un bonifico? <a href="${esc(r.indirizzo)}/" target="_blank" rel="noopener" style="color: var(--gold)">Apri il servizio e premi “Controlla ora”</a>, poi torna qui e rileggi.</p>` : ''}
+<p class="errore" data-errore role="alert" hidden></p>
+<div class="piede"><div><button type="button" class="btn" id="ban-rileggi">Rileggi</button></div><div><button type="button" class="btn" data-chiudi>Annulla</button><button type="button" class="btn pieno" id="ban-salva">Salva</button></div></div>`, { ampia: true });
+  radice.querySelector('#ban-rileggi').addEventListener('click', () => { chiudi(); ctx.rileggiBanca(); });
+  radice.querySelector('#ban-salva').addEventListener('click', async () => {
+    const scelte = { ...memoria.verso };
+    radice.querySelectorAll('[data-conto-banca]').forEach((el) => { scelte[r.conti[Number(el.dataset.contoBanca)].id] = el.value; });
+    aperta.occupata = true;
+    try {
+      await archivio.salvaImpostazioni({ ...registro.impostazioni, banca: { ...((registro.impostazioni && registro.impostazioni.banca) || {}), verso: scelte } });
+      chiudi();
+      ctx.rileggiBanca();
+    } catch (errore) {
+      aperta.occupata = false;
+      mostraErrore('Non sono riuscito a salvare. Riprova tra poco.');
     }
   });
 }
