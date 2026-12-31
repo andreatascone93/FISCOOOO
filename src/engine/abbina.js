@@ -26,6 +26,8 @@ export function parolaChiave(descrizione) {
 
 const TRIBUTO = /\b(f24|delega unificata|agenzia (delle )?entrate|enpap|inps|imposta sostitutiva)\b/;
 
+const PRELIEVO = /\b(prelievo|prelevamento)\b/;
+
 const ALIAS = { amex: ['amex', 'american express'], 'american express': ['amex', 'american express'] };
 
 function nomiDelConto(conto) {
@@ -75,6 +77,15 @@ export function abbina(movimenti, contesto = {}) {
     const m = { ...originale };
     if (m.ricorrente || m.fattura || m.tributo || m.perCarta || m.manuale) return m;
     const testo = pulisci(m.descrizione);
+
+    // Un prelievo non è una spesa: il denaro passa dal conto alla tasca, se nel registro c'è il contante.
+    const tasca = conti.find((c) => c.tipo === 'contante' && c.id !== m.conto);
+    if (tasca && m.importo < 0 && !m.verso && PRELIEVO.test(testo)) {
+      m.giroconto = true;
+      m.verso = tasca.id;
+      m.motivo = `prelievo: finisce in ${tasca.nome}`;
+      return m;
+    }
 
     // Giroconto: ricariche e saldo di un'altra carta che è già tenuta nel registro.
     if (!m.giroconto) {
