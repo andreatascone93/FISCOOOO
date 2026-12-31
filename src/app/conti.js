@@ -1,8 +1,8 @@
 // Dal registro alle cifre che le pagine mostrano. Qui non si disegna niente: si chiede al motore.
 
 import {
-  calcolaAnno, cassaMese, coefficiente, eDebito, guadagniMedi, inCorso, margineMese, pesoMensile, pianoFinanziamento, pressioneDebiti, previsioneDelMese, profiloAnno,
-  quotaTeoricaPer100, regaliAnno, saldoConto, scadenze, spesePerConto, storiaAnno, totaleDaPagare, euro, somma,
+  calcolaAnno, cassaMese, coefficiente, eDebito, guadagniMedi, guadagniPropri, inCorso, margineMese, pesoMensile, pianoFinanziamento, pressioneDebiti, previsioneDelMese, profiloAnno,
+  quotaDaRendere, quotaTeoricaPer100, regaliAnno, saldoConto, scadenze, spesePerConto, storiaAnno, totaleDaPagare, euro, somma,
 } from '../engine/index.js';
 
 /** Quota da accantonare per una fattura, con le regole dell'anno in cui è (o sarà) incassata. */
@@ -20,7 +20,8 @@ export function quotaFattura(registro, fattura) {
  * importo comprende ciò che è già entrato (fotografia.totaleLavoro) e ciò che deve ancora arrivare.
  * È l'unico punto in cui il margine di spesa legge un'entrata attesa. Se il gestionale ha mandato i conteggi
  * valgono quelli (origine 'conteggi', con daRendere: la parte che va restituita allo studio); altrimenti la media
- * dei guadagni degli ultimi mesi (origine 'media').
+ * dei guadagni degli ultimi mesi (origine 'media'). Per un mese ancora senza incassi anche la media porta la sua
+ * parte da rendere, stimata con la quota che i conteggi noti mostrano.
  * @param {object} registro
  * @param {{anno: number, mese: number, totaleLavoro: number}} fotografia il mese, da cassaMese
  * @param {{lordo: number} | null} media da guadagniMedi
@@ -36,7 +37,9 @@ export function incassoAtteso(registro, fotografia, media) {
     const reso = (fotografia.altreUscite || []).some((u) => Math.abs(Math.abs(u.importo) - p.daRendere) < 0.005);
     return { importo, origine: 'conteggi', daRendere: p.daRendere > 0 && !reso ? p.daRendere : 0 };
   }
-  return media && media.lordo > 0 ? { importo: media.lordo, origine: 'media' } : null;
+  if (!media || !(media.lordo > 0)) return null;
+  const quota = (fotografia.totaleLavoro || 0) > 0 ? 0 : quotaDaRendere(registro) || 0;
+  return { importo: media.lordo, origine: 'media', ...(quota > 0 ? { daRendere: euro(media.lordo * quota) } : {}) };
 }
 
 /** Euro da accantonare ogni 100 incassati con le regole di un anno; 0 se quell'anno non si sa calcolare. */
@@ -109,7 +112,9 @@ export function leggi(registro, vista, oggi) {
     return { ...f, margine: margineMese(f, { oggi, atteso: previsto ? previsto.importo : null, origine: previsto ? previsto.origine : null, daRendere: (previsto && previsto.daRendere) || 0, quotaPer100: quotaDellAnno(registro, f.anno) }) };
   });
   esito.previsione = previsioneDelMese(registro, `${am}-${String(mm).padStart(2, '0')}`);
-  esito.catene = catene(registro, oggi, esito.media);
+  // La pressione si misura su ciò che resta davvero: tolta la parte che, secondo i conteggi, torna allo studio.
+  esito.guadagni = guadagniPropri(esito.media, quotaDaRendere(registro));
+  esito.catene = catene(registro, oggi, esito.guadagni);
 
   // Il contante: quanto c'è in tasca. I regali dell'anno del mese che si guarda: fuori dal conto del fisco.
   esito.saldi = Object.fromEntries(registro.conti.filter((c) => c.tipo === 'contante').map((c) => [c.id, saldoConto(c, registro)]));

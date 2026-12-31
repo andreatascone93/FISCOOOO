@@ -282,6 +282,18 @@ export function guadagniMedi(fatture, oggi, { mesi = 12, quota = null } = {}) {
 export const SOGLIA_RATE = 1 / 3;
 
 /**
+ * I guadagni medi che restano davvero: tolta la parte incassata per conto d'altri e poi resa.
+ * Il fisco si paga comunque sull'intero incassato, quindi la parte resa esce per intero anche dal netto.
+ * @param {{lordo: number, netto: number} | null} media da guadagniMedi
+ * @param {number|null} quotaResa quanta parte dell'incassato viene resa, da 0 a 1
+ */
+export function guadagniPropri(media, quotaResa) {
+  if (!media || !(quotaResa > 0)) return media;
+  const resa = euro(media.lordo * Math.min(1, quotaResa));
+  return { ...media, incassato: media.lordo, resa, lordo: euro(media.lordo - resa), netto: euro(media.netto - resa) };
+}
+
+/**
  * Quanto premono le rate sui guadagni medi.
  * @param {number} alMese ciò che esce ogni mese per le rate
  * @param {{lordo: number, netto: number} | null} media da guadagniMedi
@@ -312,29 +324,34 @@ export function pressioneDebiti(alMese, media) {
  * (dai conteggi del gestionale, o dalla media dei guadagni) dice anche dove si arriverebbe.
  *
  * @param {object} f fotografia del mese, da cassaMese
- * @param {{oggi: string, atteso?: number|null, origine?: string|null, quotaPer100?: number}} opzioni
- *   atteso = quanto ci si aspetta di incassare dal lavoro nell'intero mese, lordo; quotaPer100 = euro per il fisco ogni 100 incassati
+ * @param {{oggi: string, atteso?: number|null, origine?: string|null, quotaPer100?: number, daRendere?: number}} opzioni
+ *   atteso = quanto ci si aspetta di incassare dal lavoro nell'intero mese, lordo; quotaPer100 = euro per il fisco ogni 100 incassati;
+ *   daRendere = la parte del mese incassata per conto d'altri e non ancora restituita: non si può spendere
  */
 export function margineMese(f, { oggi, atteso = null, origine = null, quotaPer100 = 0, daRendere = 0 } = {}) {
   const fisse = Math.abs(f.totaleRicorrenti);
-  const margine = euro(f.totaleEntrate - f.quotaFisco - fisse);
   const speso = Math.abs(f.totaleAltreUscite);
-  const resta = euro(margine - speso);
   const chiave = annoMese(f.anno, f.mese);
   const ora = oggi.slice(0, 7);
   const tempo = chiave < ora ? 'passato' : chiave > ora ? 'futuro' : 'corrente';
+  const lavoro = f.totaleLavoro ?? 0;
+  const mancaAncora = tempo !== 'passato' && Number.isFinite(atteso) && atteso > lavoro + 0.005;
+  // Ciò che va reso non si può spendere, e pesa man mano che il mese incassa: tutto quando non manca più niente, in proporzione prima.
+  const dovuto = tempo === 'passato' ? 0 : Math.max(0, daRendere || 0);
+  const giaDovuto = mancaAncora ? euro(dovuto * (lavoro / atteso)) : dovuto;
+  const margine = euro(f.totaleEntrate - f.quotaFisco - fisse - giaDovuto);
+  const resta = euro(margine - speso);
   const giorniMese = new Date(Date.UTC(f.anno, f.mese, 0)).getUTCDate();
   const giorniRimasti = tempo === 'corrente' ? giorniMese - Number(oggi.slice(8, 10)) + 1 : tempo === 'futuro' ? giorniMese : 0;
   const alGiorno = (cifra) => (giorniRimasti > 0 && cifra > 0 ? euro(cifra / giorniRimasti) : 0);
   const inArrivo = tempo === 'passato' ? 0 : euro(somma(f.ricorrenti.filter((r) => r.stato === 'previsto' && r.data >= oggi), (r) => Math.abs(r.importo)));
   let previsto = null;
-  const lavoro = f.totaleLavoro ?? 0;
-  if (tempo !== 'passato' && Number.isFinite(atteso) && atteso > lavoro + 0.005) {
+  if (mancaAncora) {
     const ancora = euro(atteso - lavoro);
     const netto = euro(ancora * (1 - quotaPer100 / 100));
-    // daRendere: la parte incassata per conto d'altri, che va restituita e quindi non si può spendere.
-    const libero = euro(netto - daRendere);
-    previsto = { origine, atteso: euro(atteso), ancora, netto, ...(daRendere ? { daRendere } : {}), margine: euro(margine + libero), resta: euro(resta + libero), alGiorno: alGiorno(resta + libero) };
+    // Di ciò che deve ancora entrare, la parte da rendere che resta.
+    const poi = euro(dovuto - giaDovuto);
+    previsto = { origine, atteso: euro(atteso), ancora, netto, ...(poi ? { daRendere: poi } : {}), margine: euro(margine + netto - poi), resta: euro(resta + netto - poi), alGiorno: alGiorno(resta + netto - poi) };
   }
   return {
     tempo,
@@ -344,6 +361,8 @@ export function margineMese(f, { oggi, atteso = null, origine = null, quotaPer10
     // Uscite fisse del mese che devono ancora essere addebitate: sono già tolte dal margine.
     fisseInArrivo: inArrivo,
     margine,
+    // Già incassato per conto d'altri e ancora da rendere: è già tolto dal margine.
+    ...(giaDovuto ? { daRendere: giaDovuto } : {}),
     speso,
     resta,
     // Quanta parte del margine è già andata: 1 quando è finito (o non c'è mai stato).

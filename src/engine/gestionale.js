@@ -149,3 +149,17 @@ export function mediaDeiConteggi(registro) {
   if (!mesi.length) return null;
   return { mesi: mesi.length, famiglie: euro(somma(mesi, (m) => m.famiglie) / mesi.length), compenso: euro(somma(mesi, (m) => m.compenso) / mesi.length) };
 }
+
+/**
+ * Quanta parte di ciò che entra viene poi resa, in media, secondo i conteggi noti: da 0 a 1.
+ * Valgono i mesi con il conteggio completo; se non ce n'è nessuno, tutti. null se i conteggi non ci sono.
+ */
+export function quotaDaRendere(registro) {
+  const tutti = (((registro.impostazioni && registro.impostazioni.gestionale) || {}).mesi || []).filter((m) => m.famiglie > 0);
+  const interi = tutti.filter((m) => !m.incompleto);
+  const mesi = interi.length ? interi : tutti;
+  const entrato = somma(mesi, (m) => m.famiglie);
+  if (!(entrato > 0)) return null;
+  const reso = somma(mesi, (m) => m.famiglie - m.compenso - m.spese);
+  return Math.min(1, Math.max(0, Math.round((reso / entrato) * 10000) / 10000));
+}

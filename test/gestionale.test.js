@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attesoDelMese, daGestionale, leggiNumero, margineMese, previsioneDelMese, rapportoFatture } from '../src/engine/index.js';
+import { attesoDelMese, daGestionale, leggiNumero, margineMese, previsioneDelMese, quotaDaRendere, rapportoFatture } from '../src/engine/index.js';
 import { archivioEffimero } from '../src/app/archivio.js';
 import { incassoAtteso } from '../src/app/conti.js';
 import { portaFatture, togliFattura } from '../src/app/gestionale.js';
@@ -94,4 +94,18 @@ test('il margine del mese legge i conteggi e toglie ciò che va reso allo studio
   assert.equal(incassoAtteso(r, { ...gennaio, mese: 6 }, { lordo: 900 }).origine, 'media');
   const m = margineMese({ ...gennaio, totaleEntrate: 200, quotaFisco: 0, totaleRicorrenti: 0, totaleAltreUscite: 0, ricorrenti: [] }, { oggi: '2027-01-05', atteso: 1650, origine: 'conteggi', quotaPer100: 20, daRendere: 300 });
   assert.equal(m.previsto.resta, 200 + 1450 * 0.8 - 300);
+});
+
+test('la quota da rendere viene dai conteggi completi, e la media dei mesi senza conteggio la porta con sé', () => {
+  assert.equal(quotaDaRendere(registro([])), null);
+  const conteggi = { gestionale: { mesi: [mese('2026-10', 1000, 800), mese('2026-11', 1000, 700), { ...mese('2026-12', 400, 400), incompleto: true }] } };
+  const r = registro([], conteggi);
+  assert.equal(quotaDaRendere(r), 0.25); // 500 resi su 2000: dicembre è incompleto e non conta
+  // Lo studio deve qualcosa: non si rende niente, e la quota non scende sotto zero.
+  assert.equal(quotaDaRendere(registro([], { gestionale: { mesi: [mese('2026-11', 1000, 1200)] } })), 0);
+  const giugno = { anno: 2027, mese: 6, totaleLavoro: 0, altreUscite: [] };
+  assert.deepEqual(incassoAtteso(r, giugno, { lordo: 900 }), { importo: 900, origine: 'media', daRendere: 225 });
+  // Con incassi già registrati la media non indovina quanto è già stato reso.
+  assert.deepEqual(incassoAtteso(r, { ...giugno, totaleLavoro: 300 }, { lordo: 900 }), { importo: 900, origine: 'media' });
+  assert.deepEqual(incassoAtteso(registro([]), giugno, { lordo: 900 }), { importo: 900, origine: 'media' });
 });

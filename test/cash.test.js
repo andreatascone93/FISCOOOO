@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   cadeNelMese, rateRimaste, cassaMese, spesePerConto, proiezione, pianoFinanziamento, rataDelMese, tassoEffettivo,
-  eDebito, sembraDebito, inCorso, pesoMensile, guadagniMedi, pressioneDebiti, margineMese, saldoConto, regaliAnno,
+  eDebito, sembraDebito, inCorso, pesoMensile, guadagniMedi, guadagniPropri, pressioneDebiti, margineMese, saldoConto, regaliAnno,
 } from '../src/engine/index.js';
 
 test('eventi ricorrenti: mensili, ogni N mesi, a rate, con fine', () => {
@@ -211,4 +211,38 @@ test('contante: saldo con regali, spese, prelievi e fatture incassate in contant
   assert.equal(saldoConto({ id: 'vuoto' }, {}), 0);
   assert.deepEqual(regaliAnno(registro.movimenti, 2026), { voci: [registro.movimenti[0]], totale: 100 });
   assert.equal(regaliAnno(registro.movimenti, 2025).totale, 0);
+});
+
+test('guadagni propri: la parte resa esce dal lordo e dal netto, il fisco resta sull\'intero incassato', () => {
+  const media = { mesi: 12, dal: '2025-06', al: '2026-05', lordo: 2000, netto: 1500 };
+  assert.equal(guadagniPropri(media, 0), media);
+  assert.equal(guadagniPropri(media, null), media);
+  assert.equal(guadagniPropri(null, 0.2), null);
+  const propri = guadagniPropri(media, 0.2);
+  assert.deepEqual(propri, { mesi: 12, dal: '2025-06', al: '2026-05', incassato: 2000, resa: 400, lordo: 1600, netto: 1100 });
+  // Le stesse rate stringono di più su ciò che resta davvero.
+  assert.equal(pressioneDebiti(330, media).livello, 'seria');
+  assert.equal(pressioneDebiti(330, propri).suNetto, 0.3);
+  assert.equal(pressioneDebiti(400, propri).livello, 'grave');
+});
+
+test('margine di spesa: ciò che va reso pesa man mano che il mese incassa', () => {
+  const mese = (lavoro) => ({ anno: 2027, mese: 1, totaleEntrate: lavoro, totaleLavoro: lavoro, quotaFisco: 0, totaleRicorrenti: 0, totaleAltreUscite: 0, ricorrenti: [] });
+  const con = (lavoro, oggi = '2027-01-10') => margineMese(mese(lavoro), { oggi, atteso: 1000, origine: 'conteggi', quotaPer100: 20, daRendere: 300 });
+  // Niente ancora entrato: tutto il reso sta nella stima.
+  assert.equal(con(0).margine, 0);
+  assert.equal(con(0).daRendere, undefined);
+  assert.equal(con(0).previsto.daRendere, 300);
+  assert.equal(con(0).previsto.resta, 500); // 1000 attesi, 200 al fisco, 300 resi
+  // Metà entrata: metà del reso è già tolta, l'altra metà sta nella stima.
+  assert.equal(con(500).daRendere, 150);
+  assert.equal(con(500).margine, 350);
+  assert.equal(con(500).previsto.daRendere, 150);
+  assert.equal(con(500).previsto.resta, 600); // 350 + 400 netti - 150
+  // Tutto entrato: la stima non c'è più e il reso è tolto per intero.
+  assert.equal(con(1000).previsto, null);
+  assert.equal(con(1000).daRendere, 300);
+  assert.equal(con(1000).resta, 700);
+  // Un mese chiuso racconta ciò che è successo: niente stime.
+  assert.equal(con(1000, '2027-02-03').resta, 1000);
 });

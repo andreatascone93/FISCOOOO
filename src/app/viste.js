@@ -233,6 +233,7 @@ function margine(v) {
     voceConto('Entrate del mese', `+ ${soldi(g.entrate)}`),
     voceConto('Quota per il fisco', `− ${soldi(g.fisco)}`),
     voceConto(`Uscite fisse: eventi ricorrenti e rate${g.fisseInArrivo > 0 ? ` <span class="fatto">· ${soldi(g.fisseInArrivo)} ancora da addebitare</span>` : ''}`, `− ${soldi(g.fisse)}`),
+    ...(g.daRendere > 0 ? [voceConto('Già entrato, da rendere allo studio', `− ${soldi(g.daRendere)}`)] : []),
     voceConto('Margine di spesa del mese', conSegno(g.margine), 'somma'),
     voceConto('Già speso', `− ${soldi(g.speso)}`),
     voceConto(g.tempo === 'passato' ? 'Rimasto' : 'Ti resta', conSegno(g.resta), 'somma'),
@@ -263,7 +264,8 @@ const PAROLE_PRESSIONE = { libero: 'nessuna catena', lieve: 'lieve', seria: 'si 
 export function pressione(v, conLegame = true) {
   const c = v.catene;
   const p = c.pressione;
-  const media = v.media;
+  const media = v.guadagni || v.media;
+  const resa = media && media.resa > 0;
   const misura = p.suNetto ?? p.suLordo;
   const periodo = media ? (media.mesi >= 12 ? 'negli ultimi dodici mesi' : media.mesi === 1 ? "nell'ultimo mese intero" : `negli ultimi ${media.mesi} mesi`) : '';
   const scala = 0.5;
@@ -273,8 +275,10 @@ export function pressione(v, conLegame = true) {
   } else if (p.livello === 'libero') {
     note.push(`Nessuna rata in corso.${p.finoAllaSoglia ? ` Un terzo del tuo guadagno medio, la misura oltre cui di solito anche le banche si fermano, sarebbe <b class="num">€ ${soldi(p.finoAllaSoglia)}</b> al mese.` : ''}`);
   } else {
-    note.push(`Rate: <b class="num">€ ${soldi(p.alMese)}</b> al mese. Guadagno medio: <b class="num">€ ${soldi(media.netto)}</b> al mese tolta la quota per il fisco (<span class="num">${soldi(media.lordo)}</span> incassati), ${periodo}.`);
-    const lordo = p.suNetto !== null ? `Sull'incassato lordo è il <span class="num">${UN_DECIMALE(p.suLordo)}%</span>. ` : '';
+    note.push(resa
+      ? `Rate: <b class="num">€ ${soldi(p.alMese)}</b> al mese. Guadagno medio: <b class="num">€ ${soldi(media.netto)}</b> al mese, tolte la quota per il fisco e la parte che rendi allo studio (<span class="num">${soldi(media.incassato)}</span> incassati, di cui <span class="num">${soldi(media.resa)}</span> da rendere secondo i tuoi conteggi), ${periodo}.`
+      : `Rate: <b class="num">€ ${soldi(p.alMese)}</b> al mese. Guadagno medio: <b class="num">€ ${soldi(media.netto)}</b> al mese tolta la quota per il fisco (<span class="num">${soldi(media.lordo)}</span> incassati), ${periodo}.`);
+    const lordo = p.suNetto !== null ? `${resa ? 'Sul tuo lordo, senza la parte resa,' : "Sull'incassato lordo"} è il <span class="num">${UN_DECIMALE(p.suLordo)}%</span>. ` : '';
     note.push(p.finoAllaSoglia >= 0
       ? `${lordo}Prima di arrivare a un terzo del netto, la misura oltre cui di solito anche le banche si fermano, c'è ancora spazio per <b class="num">€ ${soldi(p.finoAllaSoglia)}</b> al mese.`
       : `${lordo}Hai passato di <b class="num">€ ${soldi(-p.finoAllaSoglia)}</b> al mese un terzo del netto, la misura oltre cui di solito anche le banche si fermano.`);
@@ -299,7 +303,7 @@ ${disegni.morsa(misura, p.livello)}
 </div>
 <div class="pressione-cifra">
 <div>
-<div class="etichetta oro">${misura !== null && p.livello !== 'libero' ? `Dei tuoi guadagni medi${p.suNetto !== null ? ', al netto del fisco' : ''}` : 'Sui tuoi guadagni medi'}</div>
+<div class="etichetta oro">${misura !== null && p.livello !== 'libero' ? `Dei tuoi guadagni medi${p.suNetto !== null ? (resa ? ', tolti il fisco e la parte resa' : ', al netto del fisco') : ''}` : 'Sui tuoi guadagni medi'}</div>
 <div class="cifra-media num${p.livello === 'grave' ? ' rosso' : ''}">${misura !== null ? `${UN_DECIMALE(misura)}%` : '—'}</div>
 </div>
 <span class="targa${p.livello === 'grave' ? ' sangue' : p.livello === 'lieve' || p.livello === 'libero' ? ' spenta' : ''}">${PAROLE_PRESSIONE[p.livello]}</span>
@@ -334,6 +338,9 @@ export function cassa(v, registro) {
   const percentuale = m.totaleLavoro > 0 && m.quotaFisco > 0 ? ` (${UN_DECIMALE(m.quotaFisco / m.totaleLavoro)}% del lavoro)` : '';
   const tributi = m.tributi.filter((t) => t.stato !== 'pagata');
   const stimati = v.prossimiMesi.some((f) => f.margine.previsto);
+  const stime = v.prossimiMesi.map((f) => f.margine.previsto).filter(Boolean);
+  const origini = new Set(stime.map((p) => p.origine));
+  const daRendere = stime.some((p) => p.daRendere > 0);
   const futuri = v.prossimiMesi.map((f) => {
     const resta = margineInVista(f.margine).resta;
     return `<tr><td>${nomeMese(f.anno, f.mese)}</td><td class="num">${f.tributi.length ? `<span class="croce" title="${esc(f.tributi.map((t) => t.etichetta).join(', '))}">† ${soldi(Math.abs(f.totaleTributi))}</span>` : ''}</td><td class="num muto">− ${soldi(f.margine.fisse)}</td><td class="num${resta < 0 ? ' rosso' : ''}">${soldi(resta)}</td></tr>`;
@@ -384,7 +391,7 @@ ${pressione(v)}
 <div class="pannello prossimi p">
 <div class="etichetta" style="margin-bottom: 10px">I prossimi sei mesi</div>
 <table class="futuro"><thead><tr><th scope="col">Mese</th><th scope="col">Tributi</th><th scope="col">Uscite fisse</th><th scope="col">Margine</th></tr></thead><tbody>${futuri}</tbody></table>
-<p class="nota" style="margin-top: 8px">${stimati ? `Il margine è una stima: dove gli incassi mancano ancora conto ${v.margine.previsto && v.margine.previsto.origine !== 'media' ? 'quelli attesi dai tuoi conteggi' : `la tua media${v.media ? ` di ${soldi(v.media.lordo)} € al mese` : ''}`}, tolta la quota per il fisco.` : 'Il margine conta solo le entrate già registrate.'} La croce segna i tributi in scadenza: si pagano con ciò che hai messo da parte.</p>
+<p class="nota" style="margin-top: 8px">${stimati ? `Il margine è una stima: dove gli incassi mancano ancora conto ${origini.has('conteggi') && origini.has('media') ? `quelli attesi dai tuoi conteggi e, per i mesi che i conteggi non coprono, la tua media${v.media ? ` di ${soldi(v.media.lordo)} € al mese` : ''}` : origini.has('conteggi') ? 'quelli attesi dai tuoi conteggi' : `la tua media${v.media ? ` di ${soldi(v.media.lordo)} € al mese` : ''}`}, tolta la quota per il fisco${daRendere ? ' e ciò che va reso allo studio' : ''}.` : 'Il margine conta solo le entrate già registrate.'} La croce segna i tributi in scadenza: si pagano con ciò che hai messo da parte.</p>
 </div>
 </div>
 </div>
