@@ -15,7 +15,8 @@ export function evoca(radice) {
   if (quieto()) return;
   cancelAnimationFrame(giro);
   const voci = [];
-  radice.querySelectorAll('[data-up]').forEach((el, i) => {
+  // Le cifre delle schermate nascoste restano ferme: affiorano quando ci si arriva.
+  [...radice.querySelectorAll('[data-up]')].filter((el) => !el.closest('[hidden]')).forEach((el, i) => {
     const nodo = el.firstChild;
     if (!nodo || nodo.nodeType !== 3) return;
     const testo = el.dataset.vero || nodo.nodeValue;

@@ -14,8 +14,9 @@ import { apriApp, installa, preparaScrivania, scrivania, segnaScadenza } from '.
 
 const app = document.getElementById('app');
 const pezzi = Object.fromEntries([...app.querySelectorAll('[data-sez]')].map((el) => [el.dataset.sez, el]));
+const schermate = [...app.querySelectorAll('[data-schermata]')];
 const disegnato = {};
-const SEZIONI = ['tributo', 'scadenze', 'cassa', 'carte', 'catene', 'fatture', 'patto'];
+const SEZIONI = viste.SEZIONI.map(([id]) => id);
 
 const adesso = new Date();
 const vista = {
@@ -84,11 +85,13 @@ function disegna() {
     const inEsempio = archivio.stato.tipo === 'esempio';
     const avviso = vista.messaggio ? `<div class="striscia calma" role="status">${esc(vista.messaggio)}</div>` : '';
     metti('strisce', viste.strisce(archivio, inEsempio) + avviso);
+    app.classList.toggle('attesa', !archivio.stato.pronto);
     if (!archivio.stato.pronto) {
-      metti('testata', viste.soglia());
-      for (const nome of ['benvenuto', 'motto', 'piede', ...SEZIONI]) metti(nome, '');
+      metti('soglia', viste.soglia());
+      for (const nome of ['testata', 'battito', 'benvenuto', 'motto', 'piede', ...SEZIONI]) metti(nome, '');
       return;
     }
+    metti('soglia', '');
     const registro = archivio.registro;
     const v = leggi(registro, vista, oggiIso());
     ultima = v;
@@ -99,18 +102,20 @@ function disegna() {
     metti('tributo', viste.tributo(v));
     metti('motto', viste.motto());
     metti('scadenze', viste.scadenze(v));
-    metti('cassa', viste.cassa(v));
+    // Il polso della cassa resta in vista su ogni schermata, tranne la sua.
+    metti('battito', vista.qui === 'cassa' ? '' : viste.battito(v));
+    metti('cassa', viste.cassa(v, registro));
     metti('carte', viste.carte(v, registro, banca));
     metti('catene', viste.catene(v, registro));
     metti('fatture', viste.fatture(v));
     metti('patto', viste.patto(v, registro, archivio));
     metti('piede', viste.piede(archivio));
+    for (const el of schermate) el.hidden = el.dataset.schermata !== vista.qui;
     if (!nato) {
       nato = true;
       app.classList.add('nascita');
       setTimeout(() => evoca(app), 80);
       setTimeout(() => app.classList.remove('nascita'), 3600);
-      if (location.hash.length > 1) setTimeout(() => vai(location.hash.slice(1), false), 120);
     }
   } catch (errore) {
     console.error(errore);
@@ -118,15 +123,27 @@ function disegna() {
   }
 }
 
-function vai(dove, dolce = true) {
-  const el = document.getElementById(dove);
-  if (!el) return;
-  el.scrollIntoView({ behavior: dolce ? 'smooth' : 'auto', block: 'start' });
-  if (SEZIONI.includes(dove)) {
-    vista.qui = dove;
-    try { history.replaceState(null, '', `#${dove}`); } catch (errore) { /* l'indirizzo resta com'è */ }
-    disegna();
+/** Cambia schermata: se ne vede una alla volta, e ognuna riparte dall'alto con le sue cifre che affiorano. */
+function vai(dove) {
+  if (!SEZIONI.includes(dove)) return;
+  const cambia = vista.qui !== dove;
+  vista.qui = dove;
+  try { history.replaceState(null, '', `#${dove}`); } catch (errore) { /* l'indirizzo resta com'è */ }
+  disegna();
+  if (!cambia) return;
+  const schermata = schermate.find((el) => el.dataset.schermata === dove);
+  if (schermata && !schermata.hidden) {
+    schermata.classList.remove('entra');
+    // Rileggere una misura fa ripartire l'animazione anche se la classe c'era già.
+    void schermata.offsetWidth;
+    schermata.classList.add('entra');
+    evoca(schermata);
   }
+  scrollTo({ top: 0, behavior: 'auto' });
+  // Su schermi stretti l'indice scorre di lato: la voce scelta resta in vista.
+  const voce = app.querySelector('.indice .attiva');
+  const indice = voce && voce.parentElement;
+  if (indice && indice.scrollWidth > indice.clientWidth) indice.scrollTo({ left: voce.offsetLeft - (indice.clientWidth - voce.offsetWidth) / 2, behavior: 'smooth' });
 }
 
 /** Una scelta nel patto: scrive le regole dell'anno che si sta guardando. */
@@ -178,6 +195,12 @@ function cambiaStoria(campo, valore) {
   if (attuali[campo] !== anno) archivio.salvaImpostazioni({ ...resto, [campo]: anno }).catch(() => {});
 }
 
+/** Un regalo: un'entrata che non è reddito. Se c'è il contante, si parte da lì. */
+function nuovoRegalo() {
+  const tasca = archivio.registro.conti.find((c) => c.tipo === 'contante');
+  finestre.apriMovimento(contesto, null, { verso: 'entrata', data: oggiIso(), descrizione: 'Regalo', legame: 'regalo', conto: tasca ? tasca.id : '' });
+}
+
 const azioni = {
   evoca: () => evoca(app),
   anno: (d) => { vista.anno += Number(d.passo); disegna(); evoca(app); },
@@ -196,7 +219,9 @@ const azioni = {
   },
   finanziamento: (d) => finestre.apriFinanziamento(contesto, d.id),
   movimento: (d) => finestre.apriMovimento(contesto, d.id),
+  regalo: () => nuovoRegalo(),
   conto: (d) => finestre.apriConto(contesto, d.id),
+  contante: () => finestre.apriContante(contesto),
   importa: () => finestre.apriImporta(contesto),
   banca: () => finestre.apriBanca(contesto),
   esporta: () => finestre.apriEsporta(contesto),
@@ -227,6 +252,7 @@ const seAperto = (azione) => () => { if (archivio && archivio.stato.pronto && ar
 const comandi = {
   fattura: seAperto(() => finestre.apriFattura(contesto)),
   movimento: seAperto(() => finestre.apriMovimento(contesto)),
+  regalo: seAperto(() => nuovoRegalo()),
   ricorrente: seAperto(() => finestre.apriRicorrente(contesto)),
   finanziamento: seAperto(() => finestre.apriFinanziamento(contesto)),
   versamento: seAperto(() => finestre.apriVersamento(contesto, {})),
@@ -264,6 +290,7 @@ addEventListener('hashchange', () => { const dove = location.hash.slice(1); if (
 async function avvia(caldo = {}) {
   if (Number.isInteger(caldo.anno)) vista.anno = caldo.anno;
   if (caldo.mese && Number.isInteger(caldo.mese.anno) && Number.isInteger(caldo.mese.mese)) vista.mese = caldo.mese;
+  if (SEZIONI.includes(caldo.qui)) vista.qui = caldo.qui;
   pezzi.volo.innerHTML = disegni.pipistrelli() + disegni.filtroSangue();
   finestre.preparaFinestre(document.getElementById('finestre'));
   accendi(app);
@@ -295,6 +322,6 @@ async function avvia(caldo = {}) {
 
 // Se la pagina viene aggiornata mentre è aperta, l'anno, il mese e ciò che si stava scrivendo non si perdono.
 const caldo = globalThis.claude && globalThis.claude.hot;
-if (caldo && caldo.snapshot) caldo.snapshot(() => ({ anno: vista.anno, mese: vista.mese, bozza: finestre.bozza() }));
+if (caldo && caldo.snapshot) caldo.snapshot(() => ({ anno: vista.anno, mese: vista.mese, qui: vista.qui, bozza: finestre.bozza() }));
 if (caldo && caldo.ready) caldo.ready((dati) => avvia(dati || {}));
 else avvia((caldo && caldo.data) || {});

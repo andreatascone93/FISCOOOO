@@ -7,7 +7,7 @@ const contesto = {
   ricorrenti: [
     { id: 'affitto', etichetta: 'Affitto casa', importo: 500, giorno: 5, dal: '2026-01', conto: 'cc' },
     { id: 'musica', etichetta: 'Musica in streaming', importo: 10.99, giorno: 28, dal: '2026-01', conto: 'amex', parole: ['melodify'] },
-    { id: 'rata', etichetta: 'Finanziamento', importo: 132.9, giorno: 1, dal: '2026-09', rate: 3, conto: 'cc' },
+    { id: 'rata', etichetta: 'Finanziamento', importo: 118.4, giorno: 1, dal: '2026-09', rate: 3, conto: 'cc' },
   ],
   fatture: [
     { id: 'f1', numero: '7/2026', emessa: '2026-11-02', incassata: null, importo: 262 },
@@ -38,9 +38,9 @@ test('riconosce ricorrenti, incassi, tributi e giroconti', () => {
 
 test('una ricorrenza si abbina una volta sola e rispetta la fine delle rate', () => {
   const r = abbina([
-    { id: 'a', data: '2026-11-01', importo: -132.9, descrizione: 'SDD', conto: 'cc' },
-    { id: 'b', data: '2026-11-02', importo: -132.9, descrizione: 'SDD', conto: 'cc' },
-    { id: 'c', data: '2026-12-01', importo: -132.9, descrizione: 'SDD', conto: 'cc' },
+    { id: 'a', data: '2026-11-01', importo: -118.4, descrizione: 'SDD', conto: 'cc' },
+    { id: 'b', data: '2026-11-02', importo: -118.4, descrizione: 'SDD', conto: 'cc' },
+    { id: 'c', data: '2026-12-01', importo: -118.4, descrizione: 'SDD', conto: 'cc' },
   ], contesto);
   assert.deepEqual(r.map((m) => m.ricorrente), ['rata', undefined, undefined]);
   const gia = abbina([{ id: 'x', data: '2026-11-05', importo: -500, descrizione: 'BONIFICO', conto: 'cc' }], {
@@ -59,4 +59,18 @@ test('un addebito a cavallo del mese va alla ricorrenza giusta', () => {
 test('la parola chiave salta le parole generiche', () => {
   assert.equal(parolaChiave('PAGAMENTO POS 1234 PALESTRA FORTE SRL'), 'palestra');
   assert.equal(parolaChiave('SDD 99'), null);
+});
+
+test('un prelievo finisce nel contante, se nel registro c\'è', () => {
+  const conTasca = { conti: [{ id: 'cc', nome: 'Conto corrente', tipo: 'conto' }, { id: 'tasca', nome: 'Contante', tipo: 'contante' }] };
+  const [prelievo, spesa] = abbina([
+    { id: 'p', data: '2026-11-04', importo: -100, descrizione: 'PRELIEVO SPORTELLO 1234', conto: 'cc' },
+    { id: 's', data: '2026-11-05', importo: -12, descrizione: 'PAGAMENTO POS BAR', conto: 'cc' },
+  ], conTasca);
+  assert.equal(prelievo.giroconto, true);
+  assert.equal(prelievo.verso, 'tasca');
+  assert.equal(spesa.giroconto, undefined);
+  // senza contante nel registro resta una spesa qualunque
+  const [solo] = abbina([{ id: 'p', data: '2026-11-04', importo: -100, descrizione: 'PRELIEVO SPORTELLO 1234', conto: 'cc' }], { conti: [{ id: 'cc', nome: 'Conto corrente' }] });
+  assert.equal(solo.giroconto, undefined);
 });

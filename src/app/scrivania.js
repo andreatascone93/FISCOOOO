@@ -137,6 +137,7 @@ function modelloMenu(comandi, conFinestre) {
     { label: 'Registro', submenu: [
       voce('Nuova fattura', 'fattura', 'CmdOrCtrl+N'),
       voce('Nuovo movimento', 'movimento', 'CmdOrCtrl+Shift+N'),
+      voce('Nuovo regalo', 'regalo'),
       voce('Nuovo evento ricorrente', 'ricorrente'),
       voce('Nuovo finanziamento', 'finanziamento'),
       voce('Registra un versamento', 'versamento'),

@@ -1,12 +1,13 @@
 // Le pagine del registro. Ogni funzione restituisce l'HTML di una sezione a partire dalle cifre già calcolate.
 // Tutto ciò che viene dal registro passa da esc() prima di entrare nella pagina.
 
-import { CASSE, COEFFICIENTI, ENPAP, profiloAnno, storiaAnno } from '../engine/index.js';
+import { CASSE, COEFFICIENTI, ENPAP, SOGLIA_RATE, profiloAnno, storiaAnno } from '../engine/index.js';
 import { esc, soldi, percento, dataBreve, nomeMese, plurale } from './formati.js';
 import * as disegni from './disegni.js';
 import { polso } from './conti.js';
 
-const SEZIONI = [['tributo', 'Il tributo'], ['scadenze', 'Le scadenze'], ['cassa', 'La cassa'], ['carte', 'Le carte'], ['catene', 'Le catene'], ['fatture', 'Le fatture'], ['patto', 'Il patto']];
+/** Le schermate, nell'ordine in cui compaiono nell'indice. */
+export const SEZIONI = [['tributo', 'Il tributo'], ['scadenze', 'Le scadenze'], ['cassa', 'La cassa'], ['carte', 'Le carte'], ['catene', 'Le catene'], ['fatture', 'Le fatture'], ['patto', 'Il patto']];
 const NUMERI = ['Nessun arcano', 'Un arcano, un modo', 'Due arcani, due modi', 'Tre arcani, tre modi', 'Quattro arcani, quattro modi', 'Cinque arcani, cinque modi', 'Sei arcani, sei modi'];
 
 const ORDINALI = ['primo', 'secondo', 'terzo', 'quarto', 'quinto', 'sesto', 'settimo', 'ottavo', 'nono', 'decimo'];
@@ -25,20 +26,45 @@ function romano(n) {
 const euroSegno = (n) => `${n < 0 ? '− ' : ''}€ <span data-up>${soldi(Math.abs(n))}</span>`;
 
 export function testata(v, qui, invito = null) {
-  return `<header class="testata p">
-<div class="marchio">
+  return `<header class="fianco">
+<div class="marchio p">
 <button type="button" class="occhio" data-azione="evoca" aria-label="L'occhio del fisco: evoca di nuovo le cifre">${disegni.occhio()}</button>
 <div>
 <h1>FISCOOOO</h1>
-<div class="sottotitolo"><span>Registro dei tributi · anno fiscale</span>
+<div class="sottotitolo"><span>Anno fiscale</span>
 <button type="button" class="passo" data-azione="anno" data-passo="-1" aria-label="Anno precedente">‹</button><span class="anno num">${v.anno}</span><button type="button" class="passo" data-azione="anno" data-passo="1" aria-label="Anno successivo">›</button>${v.storia && v.storia.annoAttivita ? `<span class="eta" title="Partita IVA aperta nel ${v.storia.inizioAttivita}">· anno ${romano(v.storia.annoAttivita)}<span class="solo-lettori"> di partita IVA</span></span>` : ''}</div>
 </div>
 </div>
-<nav class="indice" aria-label="Sezioni">
-${SEZIONI.map(([id, nome]) => `<a href="#${id}" data-azione="vai" data-dove="${id}"${id === qui ? ' class="attiva" aria-current="true"' : ''}>${nome}</a>`).join('\n')}
-${invito ? `<button type="button" class="btn piccolo" data-azione="${invito === 'installata' ? 'app-apri' : 'app-installa'}">${invito === 'installata' ? "Apri l'app" : 'Installa come app'}</button>` : ''}
+<nav class="indice" aria-label="Schermate">
+${SEZIONI.map(([id, nome], i) => `<a href="#${id}" data-azione="vai" data-dove="${id}"${id === qui ? ' class="attiva" aria-current="page"' : ''}><span class="capitolo" aria-hidden="true">${romano(i + 1)}</span><span>${nome}</span></a>`).join('\n')}
 </nav>
+${invito ? `<div class="fianco-piede"><button type="button" class="btn piccolo" data-azione="${invito === 'installata' ? 'app-apri' : 'app-installa'}">${invito === 'installata' ? "Apri l'app" : 'Installa come app'}</button></div>` : ''}
 </header>`;
+}
+
+/** Il segno e la cifra, per i totali che possono andare sotto zero. */
+const conSegno = (n) => `${n < 0 ? '− ' : ''}€ ${soldi(Math.abs(n))}`;
+
+/** Il margine da mostrare in grande: per un mese che deve ancora venire vale la stima, se c'è. */
+function margineInVista(g) {
+  const stima = g.tempo === 'futuro' && g.previsto ? g.previsto : null;
+  return { stima: Boolean(stima), resta: stima ? stima.resta : g.resta, alGiorno: stima ? stima.alGiorno : g.alGiorno };
+}
+
+/** Il polso della cassa, in vista su ogni schermata: il mese che si sta guardando, in una riga. */
+export function battito(v) {
+  const m = v.cassa;
+  const g = v.margine;
+  const vista = margineInVista(g);
+  const uscite = Math.abs(m.totaleRicorrenti) + Math.abs(m.totaleAltreUscite);
+  const mese = nomeMese(m.anno, m.mese);
+  return `<button type="button" class="battito ${polso(m).classe}" data-azione="vai" data-dove="cassa" aria-label="La cassa di ${mese}: apri">
+<span class="battito-capo"><span class="etichetta oro">La cassa · ${mese}</span>${disegni.tracciatoPolso()}</span>
+<span class="battito-voce"><span class="etichetta">Entrate</span><b class="num">+ ${soldi(m.totaleEntrate)}</b></span>
+<span class="battito-voce"><span class="etichetta">Uscite</span><b class="num">− ${soldi(uscite)}</b></span>
+<span class="battito-voce"><span class="etichetta">Per il fisco</span><b class="num rosso">− ${soldi(m.quotaFisco)}</b></span>
+<span class="battito-voce fine"><span class="etichetta oro">${vista.stima ? 'Margine stimato' : g.tempo === 'passato' ? 'Margine rimasto' : 'Margine che resta'}</span><b class="num${vista.resta < 0 ? ' rosso' : ''}">${conSegno(vista.resta)}</b>${vista.alGiorno > 0 && g.giorniRimasti > 1 ? `<small class="num">${soldi(vista.alGiorno)} al giorno</small>` : ''}</span>
+</button>`;
 }
 
 export function benvenuto() {
@@ -89,7 +115,7 @@ ${stimato ? `<p class="nota" style="margin-top: 10px">I valori ${v.anno} della c
 
 export function tributo(v) {
   if (v.errore) {
-    return `<section id="tributo"><div class="pannello eroe p"><div class="eroe-testo"><div class="etichetta oro">Redditi ${v.anno}</div><p class="sentenza">${esc(v.errore)}</p></div></div></section>`;
+    return `<section id="vista-tributo"><div class="pannello eroe p"><div class="eroe-testo"><div class="etichetta oro">Redditi ${v.anno}</div><p class="sentenza">${esc(v.errore)}</p></div></div></section>`;
   }
   const c = v.calcolo;
   const percentuale = String(Math.round(v.frazioneVersata * 1000) / 10).replace('.', ',');
@@ -100,7 +126,7 @@ export function tributo(v) {
 <div class="etichetta${dorata ? ' oro' : ''}">${etichetta}</div>
 <div class="valore num">${euroSegno(valore)}</div>
 </div>`;
-  return `<section id="tributo">
+  return `<section id="vista-tributo">
 ${disegni.ragno()}
 <div class="pannello eroe p">
 <div class="eroe-testo">
@@ -153,7 +179,7 @@ export function scadenze(v) {
 ${v.daPagareAnno > 0 ? `<tr><th scope="row" colspan="3" style="font-weight: 500; border-top-color: var(--line)">Ancora da pagare nel ${v.anno}</th><td class="destra" style="border-top-color: var(--line)">${soldi(v.daPagareAnno)}</td><td style="border-top-color: var(--line)"></td></tr>` : ''}
 <tr><th scope="row" colspan="3">Da pagare nel ${v.anno + 1}</th><td class="destra" style="font-size: 18px">${soldi(v.daPagareProssimo)}</td><td></td></tr>
 </tfoot>` : '';
-  return `<div id="scadenze" class="pannello largo p">
+  return `<div id="vista-scadenze" class="pannello p">
 <div class="capo">
 <div class="titolo">
 <h2>Le scadenze</h2>
@@ -172,44 +198,189 @@ ${piede}
 </div>`;
 }
 
-export function cassa(v) {
+const UN_DECIMALE = (frazione) => String(Math.round(frazione * 1000) / 10).replace('.', ',');
+
+/** Il margine di spesa del mese: quanto resta, come ci si arriva, e quanto fa al giorno. */
+function margine(v) {
+  const g = v.margine;
+  const m = v.cassa;
+  const mese = nomeMese(m.anno, m.mese);
+  const vista = margineInVista(g);
+  const p = g.previsto;
+  const base = p ? (p.origine === 'media' ? `la tua media (${soldi(p.atteso)} € incassati in un mese)` : `i tuoi conteggi (${soldi(p.atteso)} € attesi)`) : '';
+  let frase;
+  if (g.tempo === 'passato') {
+    frase = g.resta >= 0 ? `${mese[0].toUpperCase()}${mese.slice(1)} si è chiuso con questo margine ancora in tasca.` : `A ${mese} è uscito più di quanto era libero: la differenza è venuta da ciò che c'era prima.`;
+  } else if (g.tempo === 'futuro') {
+    frase = p
+      ? `È una stima: vale se ${mese} chiude come ${base}. Per ora non c'è ancora un incasso registrato.`
+      : `Per ${mese} non c'è ancora un incasso registrato: per ora ci sono solo le uscite fisse.`;
+  } else if (g.entrate === 0 && g.fisse === 0 && g.speso === 0) {
+    frase = `A ${mese} non è ancora successo niente: il margine nasce con il primo incasso.`;
+  } else if (g.resta <= 0) {
+    frase = `Il margine di ${mese} è finito: ogni altra spesa intacca ciò che c'era prima.`;
+  } else if (g.giorniRimasti <= 1) {
+    frase = "È l'ultimo giorno del mese: ciò che non spendi resta a te.";
+  } else {
+    frase = `Sono <b class="num">€ ${soldi(g.alGiorno)} al giorno</b> per i ${g.giorniRimasti} giorni che restano.`;
+  }
+  const seChiude = g.tempo === 'corrente' && p
+    ? `<div class="avviso">Se ${mese} chiude come ${base}, entrano ancora <b class="num">€ ${soldi(p.ancora)}</b>, <span class="num">${soldi(p.netto)}</span> tolta la quota per il fisco: ti resterebbero <b class="num">${conSegno(p.resta)}</b>${p.alGiorno > 0 && g.giorniRimasti > 1 ? `, <span class="num">${soldi(p.alGiorno)}</span> al giorno` : ''}.</div>`
+    : '';
+  const quota = Math.round(g.usato * 100);
+  const righe = [
+    voceConto('Entrate del mese', `+ ${soldi(g.entrate)}`),
+    voceConto('Quota per il fisco', `− ${soldi(g.fisco)}`),
+    voceConto(`Uscite fisse: eventi ricorrenti e rate${g.fisseInArrivo > 0 ? ` <span class="fatto">· ${soldi(g.fisseInArrivo)} ancora da addebitare</span>` : ''}`, `− ${soldi(g.fisse)}`),
+    voceConto('Margine di spesa del mese', conSegno(g.margine), 'somma'),
+    voceConto('Già speso', `− ${soldi(g.speso)}`),
+    voceConto(g.tempo === 'passato' ? 'Rimasto' : 'Ti resta', conSegno(g.resta), 'somma'),
+  ];
+  if (vista.stima) righe.push(voceConto(`Incassi attesi, tolta la quota per il fisco`, `+ ${soldi(p.netto)}`), voceConto('Margine stimato', conSegno(p.resta), 'somma'));
+  return `<div class="pannello margine p">
+<div class="capo">
+<div class="titolo">
+<h2>Il margine di spesa</h2>
+<p>Ciò che a ${mese} puoi spendere senza toccare il fisco né le uscite fisse.</p>
+</div>
+${disegni.clessidra(g.usato, g.tempo === 'corrente' && g.resta > 0)}
+</div>
+<div>
+<div class="etichetta${vista.resta < 0 ? '' : ' oro'}">${vista.stima ? 'Margine stimato' : g.tempo === 'passato' ? 'Margine rimasto' : 'Ti resta da spendere'}</div>
+<div class="cifra-media num${vista.resta < 0 ? ' rosso' : ''}">${vista.resta < 0 ? '− ' : ''}€ <span data-up>${soldi(Math.abs(vista.resta))}</span></div>
+</div>
+<p class="frase">${frase}</p>
+${g.margine > 0 ? `<div class="misura" role="img" aria-label="Speso il ${quota} per cento del margine del mese"><div class="barra${g.usato >= 1 ? ' oltre' : ''}"><i style="width: ${quota}%"></i></div><div class="misura-note num"><span>speso ${soldi(g.speso)}</span><span>margine ${soldi(g.margine)}</span></div></div>` : ''}
+${seChiude}
+<dl class="voci num">${righe.join('')}</dl>
+</div>`;
+}
+
+const PAROLE_PRESSIONE = { libero: 'nessuna catena', lieve: 'lieve', seria: 'si fa sentire', grave: 'stringe', ignota: 'da misurare' };
+
+/** La pressione delle rate sui guadagni medi: una percentuale, una morsa e la soglia di un terzo. */
+export function pressione(v, conLegame = true) {
+  const c = v.catene;
+  const p = c.pressione;
+  const media = v.media;
+  const misura = p.suNetto ?? p.suLordo;
+  const periodo = media ? (media.mesi >= 12 ? 'negli ultimi dodici mesi' : media.mesi === 1 ? "nell'ultimo mese intero" : `negli ultimi ${media.mesi} mesi`) : '';
+  const scala = 0.5;
+  const note = [];
+  if (p.livello === 'ignota') {
+    note.push(`Le rate ci sono (<b class="num">€ ${soldi(p.alMese)}</b> al mese), ma per misurarle serve almeno un mese intero di incassi registrati.`);
+  } else if (p.livello === 'libero') {
+    note.push(`Nessuna rata in corso.${p.finoAllaSoglia ? ` Un terzo del tuo guadagno medio, la misura oltre cui di solito anche le banche si fermano, sarebbe <b class="num">€ ${soldi(p.finoAllaSoglia)}</b> al mese.` : ''}`);
+  } else {
+    note.push(`Rate: <b class="num">€ ${soldi(p.alMese)}</b> al mese. Guadagno medio: <b class="num">€ ${soldi(media.netto)}</b> al mese tolta la quota per il fisco (<span class="num">${soldi(media.lordo)}</span> incassati), ${periodo}.`);
+    const lordo = p.suNetto !== null ? `Sull'incassato lordo è il <span class="num">${UN_DECIMALE(p.suLordo)}%</span>. ` : '';
+    note.push(p.finoAllaSoglia >= 0
+      ? `${lordo}Prima di arrivare a un terzo del netto, la misura oltre cui di solito anche le banche si fermano, c'è ancora spazio per <b class="num">€ ${soldi(p.finoAllaSoglia)}</b> al mese.`
+      : `${lordo}Hai passato di <b class="num">€ ${soldi(-p.finoAllaSoglia)}</b> al mese un terzo del netto, la misura oltre cui di solito anche le banche si fermano.`);
+  }
+  if (c.senzaPiano.length) {
+    const nomi = c.senzaPiano.map((e) => esc(e.etichetta)).join(', ');
+    note.push(`Nel conto ${c.senzaPiano.length === 1 ? 'entra anche una rata' : `entrano anche ${c.senzaPiano.length} rate`} senza piano (${nomi}): ${c.senzaPiano.length === 1 ? 'esce' : 'escono'} ogni mese, ma non so quando ${c.senzaPiano.length === 1 ? 'finisce' : 'finiscono'}.${conLegame ? ' <button type="button" class="legame" data-azione="vai" data-dove="catene">Completale nelle catene</button>' : ''}`);
+  }
+  const barra = misura !== null && p.livello !== 'libero'
+    ? `<div class="manometro ${p.livello}" role="img" aria-label="Le rate sono il ${UN_DECIMALE(misura)} per cento dei guadagni medi; la soglia è un terzo">
+<div class="manometro-barra"><i style="width: ${Math.min(100, (misura / scala) * 100).toFixed(1)}%"></i><b style="left: ${((SOGLIA_RATE / scala) * 100).toFixed(1)}%"></b></div>
+<div class="manometro-note num"><span>0%</span><span style="left: ${((SOGLIA_RATE / scala) * 100).toFixed(1)}%">un terzo</span><span>50%</span></div>
+</div>`
+    : '';
+  return `<div class="pannello pressione p">
+<div class="capo">
+<div class="titolo">
+<h2>La pressione</h2>
+<p>Quanto stringono le rate sui tuoi guadagni medi.</p>
+</div>
+${disegni.morsa(misura, p.livello)}
+</div>
+<div class="pressione-cifra">
+<div>
+<div class="etichetta oro">${misura !== null && p.livello !== 'libero' ? `Dei tuoi guadagni medi${p.suNetto !== null ? ', al netto del fisco' : ''}` : 'Sui tuoi guadagni medi'}</div>
+<div class="cifra-media num${p.livello === 'grave' ? ' rosso' : ''}">${misura !== null ? `${UN_DECIMALE(misura)}%` : '—'}</div>
+</div>
+<span class="targa${p.livello === 'grave' ? ' sangue' : p.livello === 'lieve' || p.livello === 'libero' ? ' spenta' : ''}">${PAROLE_PRESSIONE[p.livello]}</span>
+</div>
+${barra}
+${note.map((n) => `<p class="nota">${n}</p>`).join('\n')}
+</div>`;
+}
+
+export function cassa(v, registro) {
   const m = v.cassa;
   const battito = polso(m);
+  const mese = nomeMese(m.anno, m.mese);
   const rata = (r) => (r.rata ? ` <span class="fatto">· rata ${r.rata.numero} di ${r.rata.di}${r.rata.numero === r.rata.di ? ", l'ultima" : ''}</span>` : '');
   const ricorrenti = m.ricorrenti.map((r) => `<button type="button" class="voce" data-azione="${r.finanziamento ? 'finanziamento' : 'ricorrente'}" data-id="${esc(r.evento)}"><span><span class="g">g. ${r.giorno}</span> · ${esc(r.etichetta)}${r.stato === 'addebitato' ? ' <span class="fatto">· addebitato</span>' : r.stato === 'compreso' ? ' <span class="fatto">· nell’addebito della carta</span>' : ''}${rata(r)}</span><span${r.stato === 'compreso' ? ' class="muto"' : ''}>${soldi(Math.abs(r.stato === 'compreso' ? r.previsto : r.importo))}</span></button>`).join('\n');
   const incassi = m.entrate.filter((e) => e.fattura).length;
-  const percentuale = m.totaleEntrate > 0 && m.quotaFisco > 0 ? ` (${String(Math.round((m.quotaFisco / m.entrate.filter((e) => e.fattura).reduce((t, e) => t + e.importo, 0)) * 1000) / 10).replace('.', ',')}%)` : '';
+  const nomi = Object.fromEntries(registro.conti.map((c) => [c.id, c.nome]));
+  // Le entrate che non sono fatture si vedono una per una: regali, rimborsi, tutto ciò che non è reddito.
+  const libere = m.entrate.filter((e) => !e.fattura).map((e) => `<button type="button" class="voce" data-azione="movimento" data-id="${esc(e.movimento)}"><span><span class="g">g. ${Number(e.data.slice(8, 10))}</span> · ${esc(e.etichetta)}${e.regalo ? ' <span class="fatto oro">· regalo</span>' : ''}${nomi[e.conto] ? ` <span class="fatto">· ${esc(nomi[e.conto])}</span>` : ''}</span><span>+ ${soldi(e.importo)}</span></button>`).join('\n');
+  const dalLavoro = incassi ? `<div class="voce ferma"><span>Dal lavoro · ${plurale(incassi, 'fattura incassata', 'fatture incassate')}</span><span>+ ${soldi(m.totaleLavoro)}</span></div>` : '';
+  const percentuale = m.totaleLavoro > 0 && m.quotaFisco > 0 ? ` (${UN_DECIMALE(m.quotaFisco / m.totaleLavoro)}% del lavoro)` : '';
   const tributi = m.tributi.filter((t) => t.stato !== 'pagata');
-  const futuri = v.prossimiMesi.map((f) => `<tr><td>${nomeMese(f.anno, f.mese)}</td><td class="num">${f.tributi.length ? `<span class="croce" title="${esc(f.tributi.map((t) => t.etichetta).join(', '))}">† ${soldi(Math.abs(f.totaleTributi))}</span>` : ''}</td><td class="num">${soldi(f.sopravvive)}</td></tr>`).join('');
-  return `<div id="cassa" class="pannello stretto p">
-<div class="capo">
-<div class="titolo">
+  const stimati = v.prossimiMesi.some((f) => f.margine.previsto);
+  const futuri = v.prossimiMesi.map((f) => {
+    const resta = margineInVista(f.margine).resta;
+    return `<tr><td>${nomeMese(f.anno, f.mese)}</td><td class="num">${f.tributi.length ? `<span class="croce" title="${esc(f.tributi.map((t) => t.etichetta).join(', '))}">† ${soldi(Math.abs(f.totaleTributi))}</span>` : ''}</td><td class="num muto">− ${soldi(f.margine.fisse)}</td><td class="num${resta < 0 ? ' rosso' : ''}">${soldi(resta)}</td></tr>`;
+  }).join('');
+  const regali = v.regali;
+  const tasca = registro.conti.find((c) => c.tipo === 'contante');
+  return `<section id="vista-cassa" class="schermo">
+<div class="schermo-capo p">
+<div class="schermo-titolo">
+${disegni.bara()}
+<div>
 <h2>La cassa del mese</h2>
 <p>Ciò che entra, e ciò che torna a prenderselo.</p>
 </div>
-${disegni.bara()}
 </div>
-<div class="mese-nav"><button type="button" class="passo" data-azione="mese" data-passo="-1" aria-label="Mese precedente">‹</button><b>${nomeMese(m.anno, m.mese)}</b><button type="button" class="passo" data-azione="mese" data-passo="1" aria-label="Mese successivo">›</button></div>
-<div class="linea testa"><span>Entrate del mese${incassi ? ` <span class="muto" style="font-size: 13px">· ${plurale(incassi, 'fattura', 'fatture')}</span>` : ''}</span><span class="grande">+ <span data-up>${soldi(m.totaleEntrate)}</span></span></div>
-${ricorrenti ? `<div class="elenco">${ricorrenti}</div>` : '<p class="nota">Nessun evento ricorrente in questo mese.</p>'}
+<div class="mese-nav"><button type="button" class="passo" data-azione="mese" data-passo="-1" aria-label="Mese precedente">‹</button><b>${mese}</b><button type="button" class="passo" data-azione="mese" data-passo="1" aria-label="Mese successivo">›</button></div>
+<div class="azioni"><button type="button" class="btn piccolo primo" data-azione="movimento">+ Movimento</button><button type="button" class="btn piccolo" data-azione="regalo">+ Regalo</button><button type="button" class="btn piccolo" data-azione="ricorrente">+ Evento ricorrente</button><button type="button" class="btn piccolo" data-azione="finanziamento">+ Finanziamento</button></div>
+</div>
+<div class="due-colonne">
+<div class="colonna">
+<div class="pannello flusso p">
+<div class="etichetta">Il flusso di ${mese}</div>
+<div class="linea testa"><span>Entrate del mese</span><span class="grande">+ <span data-up>${soldi(m.totaleEntrate)}</span></span></div>
+${dalLavoro || libere ? `<div class="elenco">${dalLavoro}${libere}</div>` : '<p class="nota">Ancora nessuna entrata in questo mese.</p>'}
 <div class="linea somma"><span>Uscite ricorrenti</span><span>− ${soldi(Math.abs(m.totaleRicorrenti))}</span></div>
-${m.altreUscite.length ? `<div class="linea"><span>Altre uscite <span class="muto" style="font-size: 13px">· ${plurale(m.altreUscite.length, 'movimento', 'movimenti')}</span></span><span style="font-weight: 600; white-space: nowrap">− ${soldi(Math.abs(m.totaleAltreUscite))}</span></div>` : ''}
-<div class="linea"><span>Quota per il fisco${percentuale}</span><span class="rosso" style="font-weight: 600; white-space: nowrap">− ${soldi(m.quotaFisco)}</span></div>
+${ricorrenti ? `<div class="elenco">${ricorrenti}</div>` : '<p class="nota">Nessun evento ricorrente in questo mese.</p>'}
+${m.altreUscite.length ? `<div class="linea somma"><span>Altre uscite <span class="muto" style="font-size: 13px">· ${plurale(m.altreUscite.length, 'movimento', 'movimenti')}</span></span><span>− ${soldi(Math.abs(m.totaleAltreUscite))}</span></div>` : ''}
+<div class="linea somma"><span>Quota per il fisco${percentuale}</span><span class="rosso">− ${soldi(m.quotaFisco)}</span></div>
 <div class="linea fine"><span class="nome">Ciò che sopravvive</span><span class="grande">${euroSegno(m.sopravvive)}</span></div>
 <div class="polso ${battito.classe}">
 ${disegni.tracciatoPolso()}
 <div class="etichetta" style="letter-spacing: .14em">Polso della cassa: ${battito.parola}</div>
 </div>
 ${tributi.length ? `<div class="avviso sangue">Questo mese l'Esattore passa a riscuotere: ${tributi.map((t) => `${esc(t.etichetta)}, <span class="num">${soldi(Math.abs(t.importo))}</span> il ${dataBreve(t.data)}`).join('; ')}. Si paga con ciò che hai messo da parte.</div>` : ''}
-<div class="azioni"><button type="button" class="btn piccolo" data-azione="ricorrente">+ Evento ricorrente</button><button type="button" class="btn piccolo" data-azione="finanziamento">+ Finanziamento</button><button type="button" class="btn piccolo" data-azione="movimento">+ Movimento</button></div>
-<details class="conto-voci"><summary>I prossimi sei mesi</summary>
-<table class="futuro"><tbody>${futuri}</tbody></table>
-<p class="nota" style="margin-top: 8px">A destra ciò che sopravvive con le entrate già registrate; la croce segna i tributi in scadenza.</p>
-</details>
-</div>`;
+</div>
+<div class="pannello fuori p">
+<div class="etichetta">Fuori dal fisco</div>
+<p class="nota">I regali e le altre entrate esenti contano nella cassa e nel margine, ma non sono reddito: niente imposta, niente contributi. Un compenso pagato in contanti invece resta reddito, e va registrato come fattura.</p>
+<div class="linea"><span>Regali ricevuti nel ${m.anno}${regali.voci.length ? ` <span class="muto" style="font-size: 13px">· ${regali.voci.length}</span>` : ''}</span><span style="font-weight: 600; white-space: nowrap">${soldi(regali.totale)}</span></div>
+${tasca ? `<div class="linea"><span>In tasca, in contanti</span><span style="font-weight: 600; white-space: nowrap">${conSegno(v.saldi[tasca.id] ?? 0)}</span></div>` : ''}
+<div class="azioni"><button type="button" class="btn piccolo" data-azione="regalo">+ Regalo</button>${tasca ? `<button type="button" class="btn piccolo" data-azione="conto" data-id="${esc(tasca.id)}">Riconta il contante</button>` : '<button type="button" class="btn piccolo" data-azione="contante">+ Contante</button>'}</div>
+</div>
+</div>
+<div class="colonna">
+${margine(v)}
+${pressione(v)}
+<div class="pannello prossimi p">
+<div class="etichetta" style="margin-bottom: 10px">I prossimi sei mesi</div>
+<table class="futuro"><thead><tr><th scope="col">Mese</th><th scope="col">Tributi</th><th scope="col">Uscite fisse</th><th scope="col">Margine</th></tr></thead><tbody>${futuri}</tbody></table>
+<p class="nota" style="margin-top: 8px">${stimati ? `Il margine è una stima: dove gli incassi mancano ancora conto ${v.margine.previsto && v.margine.previsto.origine !== 'media' ? 'quelli attesi dai tuoi conteggi' : `la tua media${v.media ? ` di ${soldi(v.media.lordo)} € al mese` : ''}`}, tolta la quota per il fisco.` : 'Il margine conta solo le entrate già registrate.'} La croce segna i tributi in scadenza: si pagano con ciò che hai messo da parte.</p>
+</div>
+</div>
+</div>
+</section>`;
 }
 
 function riconosciuto(m, registro) {
+  if (m.regalo) return '<span class="stato oro">regalo</span>';
+  if (m.giroconto && m.verso) return `<span class="stato muto">prelievo, in ${esc((registro.conti.find((c) => c.id === m.verso) || {}).nome || 'contanti')}</span>`;
   if (m.giroconto) return '<span class="stato muto">giroconto</span>';
   if (m.perCarta) return `<span class="stato oro">addebito ${esc((registro.conti.find((c) => c.id === m.perCarta) || {}).nome || 'carta')}</span>`;
   if (m.tributo) return '<span class="stato rosso">tributo</span>';
@@ -242,6 +413,19 @@ export function carte(v, registro, banca = { stato: 'spenta' }) {
     const s = v.spese[c.id] || { totale: 0, fisse: 0, variabili: 0 };
     const quota = c.budget ? Math.round((s.totale / c.budget) * 100) : null;
     const ultimo = registro.movimenti.filter((m) => m.conto === c.id && (m.origine === 'file' || m.origine === 'banca')).map((m) => m.data).sort().pop();
+    if (c.tipo === 'contante') {
+      const saldo = v.saldi[c.id] ?? 0;
+      return `<button type="button" class="arcano" data-azione="conto" data-id="${esc(c.id)}" aria-label="${esc(c.nome)}: apri">
+<div class="arc">${disegni.tarocco(c.arcano)}</div>
+<div class="dati">
+<div class="etichetta oro">${esc(c.nome)}</div>
+<div class="piccolo">${esc(c.descrizione || 'Ciò che hai in tasca')}</div>
+<div class="speso num${saldo < 0 ? ' rosso' : ''}">${saldo < 0 ? '− ' : ''}€ <span data-up>${soldi(Math.abs(saldo))}</span></div>
+<div class="piccolo num">in tasca adesso${s.totale ? ` · ${soldi(s.totale)} usciti nel mese` : ''}</div>
+<div class="piccolo">${saldo < 0 ? 'sotto zero: manca un’entrata o un prelievo, oppure riconta' : 'tenuto a mano: tocca per ricontare'}</div>
+</div>
+</button>`;
+    }
     return `<button type="button" class="arcano" data-azione="conto" data-id="${esc(c.id)}" aria-label="${esc(c.nome)}: apri">
 <div class="arc">${disegni.tarocco(c.arcano)}</div>
 <div class="dati">
@@ -255,7 +439,7 @@ ${c.budget ? `<div class="barra${quota > 100 ? ' oltre' : ''}" role="img" aria-l
 </button>`;
   }).join('\n');
   const movimenti = v.movimentiDelMese.map((m) => `<tr class="tocca" data-azione="movimento" data-id="${esc(m.id)}"><th scope="row">${dataBreve(m.data)}</th><td><button type="button" class="legame" style="color: inherit; text-decoration: none; text-align: left; font-size: inherit" data-azione="movimento" data-id="${esc(m.id)}">${esc(m.descrizione || 'Movimento')}</button></td><td class="muto">${esc(nomi[m.conto] || '—')}</td><td class="destra${m.importo > 0 ? ' oro' : ''}">${m.importo > 0 ? '+ ' : ''}${soldi(Math.abs(m.importo))}</td><td class="destra">${riconosciuto(m, registro)}</td></tr>`).join('\n');
-  return `<section id="carte" class="pannello p">
+  return `<section id="vista-carte" class="pannello p">
 <div class="capo" style="margin-bottom: 0">
 <div class="titolo">
 <h2>Le carte</h2>
@@ -265,6 +449,7 @@ ${c.budget ? `<div class="barra${quota > 100 ? ' oltre' : ''}" role="img" aria-l
 <button type="button" class="btn piccolo" data-azione="banca">${statoBanca(banca)}</button>
 <button type="button" class="btn piccolo primo" data-azione="importa"${conti.length ? '' : ' disabled'}>Importa movimenti</button>
 <button type="button" class="btn piccolo" data-azione="conto">+ Carta o conto</button>
+${conti.some((c) => c.tipo === 'contante') ? '' : '<button type="button" class="btn piccolo" data-azione="contante">+ Contante</button>'}
 </div>
 </div>
 ${conti.length ? `<div class="mazzo">${mazzo}</div>` : '<p class="vuoto">Nessuna carta sul tavolo. Aggiungi il conto corrente e le carte: ogni spesa finirà sotto il suo arcano.</p>'}
@@ -307,16 +492,27 @@ ${disegni.maglie(f.pagate, f.rate, etichetta)}
 </button>`;
 }
 
+/** Una rata rimasta tra gli eventi ricorrenti: si sa quanto esce, non quanto manca. */
+function rataSenzaPiano(e, nomi) {
+  const dove = nomi[e.conto] ? ` · ${esc(nomi[e.conto])}` : '';
+  return `<button type="button" class="ceppo vago" data-azione="ricorrente" data-id="${esc(e.id)}" aria-label="${esc(e.etichetta)}: apri">
+<span class="ceppo-capo"><span class="ceppo-nome">${esc(e.etichetta)}</span><span class="ceppo-rata num">€ ${soldi(e.rata)} <small>al mese · g. ${e.giorno}${dove}</small></span></span>
+<span class="ceppo-conto num"><span>${e.ogniMesi > 1 ? `addebitata ogni ${e.ogniMesi} mesi · ` : ''}piano da completare: importo finanziato e numero di rate</span><span>fine: ignota</span></span>
+</button>`;
+}
+
 export function catene(v, registro) {
   const c = v.catene;
   const nomi = Object.fromEntries(registro.conti.map((x) => [x.id, x.nome]));
-  const candidati = registro.ricorrenti.filter((e) => e.tipo !== 'finanziamento');
-  const pesi = c.aperte ? `<div class="pesi num">
-<div><div class="etichetta">Ancora da restituire</div><div class="peso">€ <span data-up>${soldi(c.residuo)}</span></div></div>
-<div><div class="etichetta">Esce ogni mese</div><div class="peso">€ <span data-up>${soldi(c.alMese)}</span></div></div>
-<div><div class="etichetta oro">Libero da ogni catena</div><div class="peso testo">${meseAnno(c.liberoDal)}</div></div>
+  const vaghe = new Set(c.senzaPiano.map((e) => e.id));
+  const candidati = registro.ricorrenti.filter((e) => e.tipo !== 'finanziamento' && !vaghe.has(e.id));
+  const pesi = c.aperte || c.senzaPiano.length ? `<div class="pesi num">
+<div><div class="etichetta">Ancora da restituire</div><div class="peso">€ <span data-up>${soldi(c.residuo)}</span></div>${c.senzaPiano.length ? '<div class="piccolo">senza le rate che non hanno un piano</div>' : ''}</div>
+<div><div class="etichetta">Esce ogni mese</div><div class="peso">€ <span data-up>${soldi(c.alMeseTutto)}</span></div>${c.senzaPiano.length && c.alMese > 0 ? `<div class="piccolo">${soldi(c.alMese)} con un piano, ${soldi(c.alMeseTutto - c.alMese)} senza</div>` : ''}</div>
+<div><div class="etichetta oro">Libero da ogni catena</div><div class="peso testo">${c.senzaPiano.length ? (c.liberoDal ? `non prima di ${meseAnno(c.liberoDal)}` : 'non si sa ancora') : meseAnno(c.liberoDal)}</div></div>
 </div>` : '';
-  return `<section id="catene" class="pannello p">
+  return `<section id="vista-catene" class="schermo">
+<div class="pannello p" style="display: flex; flex-direction: column; gap: 22px">
 <div class="capo" style="margin-bottom: 0; align-items: center">
 <div style="display: flex; align-items: center; gap: 18px; flex: 1 1 320px; min-width: 0">
 ${disegni.pallaAlPiede()}
@@ -329,17 +525,24 @@ ${disegni.pallaAlPiede()}
 </div>
 ${pesi}
 ${c.voci.length ? `<div class="ceppi">${c.voci.map((f) => catena(f, nomi)).join('\n')}</div>` : '<p class="vuoto">Nessuna catena ai polsi. Se firmi un finanziamento, registralo qui: importo finanziato, numero di rate e rata.</p>'}
+${c.senzaPiano.length ? `<div style="display: flex; flex-direction: column; gap: 12px">
+<div class="etichetta">Rate senza piano</div>
+<p class="nota" style="max-width: 720px">Sono tra gli eventi ricorrenti e dal nome sembrano rate di un debito: escono ogni mese e contano nella pressione, ma non so quanto manca alla fine. Tocca una rata per completarla come finanziamento; se non è un debito, togli la spunta e smetto di contarla.</p>
+<div class="ceppi">${c.senzaPiano.map((e) => rataSenzaPiano(e, nomi)).join('\n')}</div>
+</div>` : ''}
 <div class="catene-piede">
-<p class="nota">Le rate entrano da sole nella cassa del mese e nei prossimi sei mesi, e smettono dopo l'ultima.${candidati.length ? ' Una rata che hai già tra gli eventi ricorrenti può diventare un finanziamento: sceglila qui accanto e completa le cifre.' : ''}</p>
+<p class="nota">Le rate entrano da sole nella cassa del mese e nei prossimi sei mesi, e smettono dopo l'ultima.${candidati.length ? ' Anche un altro evento ricorrente può diventare un finanziamento: sceglilo qui accanto e completa le cifre.' : ''}</p>
 ${candidati.length ? `<label class="campo"><span>Trasforma un evento ricorrente</span><select id="catene-converti" data-converti><option value="">Scegli quale…</option>${candidati.map((e) => `<option value="${esc(e.id)}">${esc(e.etichetta)} · ${soldi(Math.abs(e.importo))}</option>`).join('')}</select></label>` : ''}
 </div>
+</div>
+${pressione(v, false)}
 </section>`;
 }
 
 export function fatture(v) {
   const righe = v.fatture.map((f) => `<tr class="tocca" data-azione="fattura" data-id="${esc(f.id)}"><th scope="row"><button type="button" class="legame" style="color: inherit; text-decoration: none; font-size: inherit; font-weight: inherit" data-azione="fattura" data-id="${esc(f.id)}">${esc(f.numero || 'senza numero')}</button></th><td data-e="emessa">${dataBreve(f.emessa) || '—'}</td><td data-e="incassata">${f.incassata ? dataBreve(f.incassata) : '<span class="stato oro">attende</span>'}</td><td class="destra">${soldi(f.importo)}</td><td class="destra rosso" data-e="al fisco">${soldi(f.quota)}</td></tr>`).join('\n');
   const quote = v.fatture.reduce((t, f) => t + f.quota, 0);
-  return `<div id="fatture" class="pannello largo p">
+  return `<div id="vista-fatture" class="pannello p">
 <div class="capo">
 <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px">
 <div><h2>Le fatture</h2><p class="muto" style="font-size: 14px; margin-top: 4px">Conta il giorno in cui il denaro arriva, non quello della fattura.</p></div>
@@ -435,7 +638,7 @@ ${numero('altra-minimo', 'Minimo annuo, €', p.personalizzata.minimo)}
     : archivio.stato.tipo === 'esempio'
       ? "Dati d'esempio: niente viene salvato."
       : "Vive in questo browser. Esportalo ogni tanto: è l'unica copia.";
-  return `<div id="patto" class="pannello stretto p" style="gap: 16px">
+  return `<div id="vista-patto" class="pannello patto p">
 <div class="capo">
 <div class="titolo">
 <h2>Il patto</h2>
@@ -443,6 +646,8 @@ ${numero('altra-minimo', 'Minimo annuo, €', p.personalizzata.minimo)}
 </div>
 ${disegni.pergamena()}
 </div>
+<div class="patto-colonne">
+<div class="patto-colonna">
 ${storia(v, p, registro.impostazioni)}
 <p class="nota" style="border-top: 1px solid var(--line); padding-top: 14px">Regole del ${v.anno}${provenienza}. Ogni scelta vale da quest'anno in poi.${proprie && anni.length > 1 ? ` <button type="button" class="legame" data-azione="patto-eredita">torna alle regole del ${anni[anni.length - 2]}</button>` : ''}</p>
 <div class="gruppo">
@@ -455,6 +660,8 @@ ${scelte('regime', [{ valore: 'forfettario-5', nome: 'Forfettario 5%' }, { valor
       : 'Il 5% vale per i primi cinque anni di una nuova attività; poi si passa al 15%.'}</p>
 </div>
 ${menu('coefficiente', 'Attività e coefficiente di redditività', COEFFICIENTI.map((c) => ({ valore: c.id, nome: `${percento(c.coeff)}% · ${c.label}` })), p.coefficiente, 'Dipende dal codice ATECO.')}
+</div>
+<div class="patto-colonna">
 <div class="gruppo">
 <div class="etichetta">Cassa previdenziale</div>
 ${scelte('cassa', [{ valore: 'enpap', nome: 'ENPAP' }, { valore: 'gestione-separata', nome: 'Gestione Separata' }, { valore: 'personalizzata', nome: 'Altra cassa' }, { valore: 'nessuna', nome: 'Nessuna' }], p.cassa)}
@@ -472,6 +679,8 @@ ${p.metodoAcconti === 'previsionale' ? numero('previsione', `Imposta che prevedi
 <button type="button" class="btn piccolo" data-azione="esporta">Esporta</button>
 <button type="button" class="btn piccolo" data-azione="importa-registro">Importa</button>
 <button type="button" class="btn piccolo" data-azione="svuota">Svuota</button>
+</div>
+</div>
 </div>
 </div>
 </div>`;
