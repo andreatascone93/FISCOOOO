@@ -55,8 +55,8 @@ function annullate(fatture) {
 
 /**
  * Che cosa cambia nel registro dopo una lettura.
- * @returns {{nuove: object[], daTogliere: object[], note: object[], riconosciute: number, impostazioni: object|null}}
- *   nuove = fatture da aggiungere; daTogliere = arrivate da qui e poi stornate o eliminate là;
+ * @returns {{nuove: object[], aggiornate: object[], daTogliere: object[], note: object[], riconosciute: number, impostazioni: object|null}}
+ *   nuove = fatture da aggiungere; aggiornate = già arrivate da qui, ora incassate; daTogliere = arrivate da qui e poi stornate o eliminate là;
  *   note = cose che decide solo chi tiene il registro: { tipo: 'diversa'|'stornata', id, numero, qui, la }
  */
 export function daGestionale(rapporto, registro, adesso) {
@@ -77,6 +77,7 @@ export function daGestionale(rapporto, registro, adesso) {
   }
 
   const nuove = [];
+  const aggiornate = [];
   const daTogliere = [];
   const note = [];
   for (const f of rapporto.fatture) {
@@ -88,7 +89,10 @@ export function daGestionale(rapporto, registro, adesso) {
       else if (mano) note.push({ tipo: 'stornata', id: mano.id, numero: etichettaNumero(f), qui: mano.importo, la: 0 });
     } else if (mano) {
       if (Math.abs(mano.importo - importo) >= 0.005) note.push({ tipo: 'diversa', id: mano.id, numero: etichettaNumero(f), qui: mano.importo, la: importo });
-    } else if (!mia && !scartate.has(f.id)) {
+    } else if (mia) {
+      // Era arrivata senza incasso e ora di là risulta pagata: qui si riempie solo la data che mancava.
+      if (!mia.incassata && f.incassata) aggiornate.push({ ...mia, incassata: f.incassata });
+    } else if (!scartate.has(f.id)) {
       nuove.push({ id: `g-${f.id}`, numero: etichettaNumero(f), importo, emessa: f.emessa, incassata: f.incassata, gestionale: f.id });
     }
   }
@@ -104,7 +108,7 @@ export function daGestionale(rapporto, registro, adesso) {
   const nuova = { ...memoria, mesi, note, stimaIl: rapporto.stimaIl };
   const uguale = JSON.stringify([memoria.mesi, memoria.note, memoria.stimaIl]) === JSON.stringify([nuova.mesi, nuova.note, nuova.stimaIl]);
   return {
-    nuove, daTogliere, note, riconosciute: aMano.size + mie.size,
+    nuove, aggiornate, daTogliere, note, riconosciute: aMano.size + mie.size,
     impostazioni: uguale ? null : { ...registro.impostazioni, gestionale: { ...nuova, lettoIl: adesso } },
   };
 }

@@ -4,12 +4,13 @@ import { profiloAnno } from '../engine/index.js';
 import { apriArchivio, archivioEffimero } from './archivio.js';
 import { leggi } from './conti.js';
 import { registroEsempio } from './esempio.js';
-import { esc, numeroDaCampo, oggiIso } from './formati.js';
+import { esc, numeroDaCampo, oggiIso, plurale } from './formati.js';
 import * as disegni from './disegni.js';
 import * as viste from './viste.js';
 import * as finestre from './finestre.js';
 import { accendi, contaAllaRovescia, evoca } from './effetti.js';
 import { banca, leggiBanca } from './banca.js';
+import { gestionale, leggiGestionale, spiegaGestionale } from './gestionale.js';
 import { apriApp, installa, preparaScrivania, scrivania, segnaScadenza } from './scrivania.js';
 
 const app = document.getElementById('app');
@@ -53,6 +54,22 @@ async function guardaBanca(daBottone = false) {
   else if (daBottone && banca.stato !== 'pronta') finestre.apriBanca(contesto);
 }
 contesto.rileggiBanca = () => { guardaBanca(true); };
+
+/** Legge le fatture dal gestionale, con le stesse cautele della banca. */
+async function guardaGestionale(daBottone = false) {
+  const vero = archivioVero || archivio;
+  if (!vero || vero.stato.tipo !== 'privato' || !vero.stato.confermato || vero.stato.errore) return;
+  const esito = await leggiGestionale({ archivio: vero, alCambio: disegna });
+  if (esito && (esito.nuove || esito.tolte)) {
+    contesto.avvisa(`Dal gestionale: ${[esito.nuove ? plurale(esito.nuove, 'fattura nuova', 'fatture nuove') : '', esito.tolte ? plurale(esito.tolte, 'fattura tolta perché stornata', 'fatture tolte perché stornate') : ''].filter(Boolean).join(', ')}.`);
+  } else if (daBottone) contesto.avvisa(esito ? 'Dal gestionale: niente di nuovo.' : gestionale.codice ? spiegaGestionale(gestionale.codice) : 'Il collegamento con il gestionale non è ancora acceso.');
+}
+
+/** Una alla volta: la banca abbina gli incassi alle fatture, quindi le fatture arrivano prima. */
+async function guardaFuori() {
+  await guardaGestionale().catch((errore) => console.error(errore));
+  await guardaBanca();
+}
 
 function staScrivendo(el) {
   const attivo = document.activeElement;
@@ -107,7 +124,7 @@ function disegna() {
     metti('cassa', viste.cassa(v, registro));
     metti('carte', viste.carte(v, registro, banca));
     metti('catene', viste.catene(v, registro));
-    metti('fatture', viste.fatture(v));
+    metti('fatture', viste.fatture(v, registro, gestionale));
     metti('patto', viste.patto(v, registro, archivio));
     metti('piede', viste.piede(archivio));
     for (const el of schermate) el.hidden = el.dataset.schermata !== vista.qui;
@@ -224,6 +241,7 @@ const azioni = {
   contante: () => finestre.apriContante(contesto),
   importa: () => finestre.apriImporta(contesto),
   banca: () => finestre.apriBanca(contesto),
+  gestionale: () => { guardaGestionale(true); },
   esporta: () => finestre.apriEsporta(contesto),
   'importa-registro': () => finestre.apriImportaRegistro(contesto),
   svuota: () => finestre.apriSvuota(contesto),
@@ -302,15 +320,15 @@ async function avvia(caldo = {}) {
   disegna();
   archivio = await apriArchivio(disegna);
   disegna();
-  // La banca si guarda appena il registro è confermato, poi ogni mezz'ora finché la pagina resta aperta.
+  // Gestionale e banca si guardano appena il registro è confermato, poi ogni mezz'ora finché la pagina resta aperta.
   let giri = 0;
   const attesaBanca = setInterval(() => {
     giri += 1;
     const vero = archivioVero || archivio;
-    if (vero.stato.confermato) guardaBanca();
+    if (vero.stato.confermato) guardaFuori();
     if (vero.stato.confermato || giri > 120) clearInterval(attesaBanca);
   }, 1000);
-  setInterval(() => { if (!document.hidden) guardaBanca(); }, 30 * 60000);
+  setInterval(() => { if (!document.hidden) guardaFuori(); }, 30 * 60000);
   if (caldo.bozza) {
     const quandoPronto = setInterval(() => {
       if (!archivio.stato.pronto) return;

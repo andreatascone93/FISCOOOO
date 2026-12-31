@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attesoDelMese, daGestionale, leggiNumero, previsioneDelMese, rapportoFatture } from '../src/engine/index.js';
+import { attesoDelMese, daGestionale, leggiNumero, margineMese, previsioneDelMese, rapportoFatture } from '../src/engine/index.js';
 import { archivioEffimero } from '../src/app/archivio.js';
+import { incassoAtteso } from '../src/app/conti.js';
 import { portaFatture, togliFattura } from '../src/app/gestionale.js';
 
 const f = (id, numero, extra = {}) => ({ id, numero, serie: '', anno: 2026, emessa: '2026-12-10', incassata: '2026-12-10', mese: '2026-11', totale: 102, conteggio: 100, nota: false, storna: null, ...extra });
@@ -75,4 +76,22 @@ test('in gennaio deve entrare il conteggio di dicembre, meno ciò che è già fa
 test('un rapporto con una fattura illeggibile non vale niente, e i campi in più non entrano', () => {
   assert.equal(rapporto([f('a', 7), f('b', 8, { totale: '102' })]), null);
   assert.equal(JSON.stringify(rapporto([f('a', 7, { nome: 'Segreto' })], [{ ...mese('2026-12', 1), nome: 'Segreto' }])).includes('Segreto'), false);
+});
+
+test('una fattura arrivata senza incasso si completa quando di là risulta pagata', async () => {
+  const archivio = archivioEffimero(registro([]), () => {});
+  await portaFatture(archivio, rapporto([f('a', 7, { incassata: null })]), 't1');
+  await portaFatture(archivio, rapporto([f('a', 7)]), 't2');
+  assert.equal(archivio.registro.fatture.length, 1);
+  assert.equal(archivio.registro.fatture[0].incassata, '2026-12-10');
+});
+
+test('il margine del mese legge i conteggi e toglie ciò che va reso allo studio', () => {
+  const r = registro([{ id: 'x', numero: '9/2026', importo: 50, emessa: '2026-12-28', incassata: null }], { gestionale: { mesi: [{ ...mese('2026-12', 1500, 1200), fatturato: 100 }] } });
+  const gennaio = { anno: 2027, mese: 1, totaleLavoro: 200, altreUscite: [] };
+  assert.deepEqual(incassoAtteso(r, gennaio, null), { importo: 1650, origine: 'conteggi', daRendere: 300 });
+  assert.equal(incassoAtteso(r, { ...gennaio, altreUscite: [{ importo: -300 }] }, null).daRendere, 0);
+  assert.equal(incassoAtteso(r, { ...gennaio, mese: 6 }, { lordo: 900 }).origine, 'media');
+  const m = margineMese({ ...gennaio, totaleEntrate: 200, quotaFisco: 0, totaleRicorrenti: 0, totaleAltreUscite: 0, ricorrenti: [] }, { oggi: '2027-01-05', atteso: 1650, origine: 'conteggi', quotaPer100: 20, daRendere: 300 });
+  assert.equal(m.previsto.resta, 200 + 1450 * 0.8 - 300);
 });

@@ -1,7 +1,7 @@
 // Dal registro alle cifre che le pagine mostrano. Qui non si disegna niente: si chiede al motore.
 
 import {
-  calcolaAnno, cassaMese, coefficiente, eDebito, guadagniMedi, inCorso, margineMese, pesoMensile, pianoFinanziamento, pressioneDebiti, profiloAnno,
+  calcolaAnno, cassaMese, coefficiente, eDebito, guadagniMedi, inCorso, margineMese, pesoMensile, pianoFinanziamento, pressioneDebiti, previsioneDelMese, profiloAnno,
   quotaTeoricaPer100, regaliAnno, saldoConto, scadenze, spesePerConto, storiaAnno, totaleDaPagare, euro, somma,
 } from '../engine/index.js';
 
@@ -18,13 +18,24 @@ export function quotaFattura(registro, fattura) {
 /**
  * Quanto ci si aspetta di incassare dal lavoro in un mese intero, lordo: { importo, origine }, o null se non si sa.
  * importo comprende ciò che è già entrato (fotografia.totaleLavoro) e ciò che deve ancora arrivare.
- * È l'unico punto in cui il margine di spesa legge un'entrata attesa: finché non ci sono conteggi migliori
- * vale la media dei guadagni degli ultimi mesi (origine 'media'); chi ne ha di migliori risponde con origine 'conteggi'.
+ * È l'unico punto in cui il margine di spesa legge un'entrata attesa. Se il gestionale ha mandato i conteggi
+ * valgono quelli (origine 'conteggi', con daRendere: la parte che va restituita allo studio); altrimenti la media
+ * dei guadagni degli ultimi mesi (origine 'media').
  * @param {object} registro
  * @param {{anno: number, mese: number, totaleLavoro: number}} fotografia il mese, da cassaMese
  * @param {{lordo: number} | null} media da guadagniMedi
  */
 export function incassoAtteso(registro, fotografia, media) {
+  const chiave = `${fotografia.anno}-${String(fotografia.mese).padStart(2, '0')}`;
+  const p = previsioneDelMese(registro, chiave);
+  if (p && p.conteggio > 0) {
+    // Oltre a ciò che è da fatturare, le fatture recenti già emesse e non ancora incassate: si aspettano nel mese in corso.
+    const emesse = (registro.fatture || []).filter((f) => !f.incassata && f.emessa && f.emessa.slice(0, 7) >= p.di && f.emessa.slice(0, 7) <= chiave);
+    const importo = euro((fotografia.totaleLavoro || 0) + p.manca + somma(emesse, (f) => f.importo));
+    // Se una spesa del mese ha proprio quella cifra, allo studio è già stata resa.
+    const reso = (fotografia.altreUscite || []).some((u) => Math.abs(Math.abs(u.importo) - p.daRendere) < 0.005);
+    return { importo, origine: 'conteggi', daRendere: p.daRendere > 0 && !reso ? p.daRendere : 0 };
+  }
   return media && media.lordo > 0 ? { importo: media.lordo, origine: 'media' } : null;
 }
 
@@ -91,12 +102,13 @@ export function leggi(registro, vista, oggi) {
   // I guadagni medi, e ciò che ne discende: il margine di spesa del mese e la pressione delle rate.
   esito.media = guadagniMedi(registro.fatture, oggi, { quota: (f) => quotaFattura(registro, f) });
   const atteso = incassoAtteso(registro, esito.cassa, esito.media);
-  esito.margine = margineMese(esito.cassa, { oggi, atteso: atteso ? atteso.importo : null, origine: atteso ? atteso.origine : null, quotaPer100: quotaDellAnno(registro, am) });
+  esito.margine = margineMese(esito.cassa, { oggi, atteso: atteso ? atteso.importo : null, origine: atteso ? atteso.origine : null, daRendere: (atteso && atteso.daRendere) || 0, quotaPer100: quotaDellAnno(registro, am) });
   // Per i mesi che devono ancora venire il margine si stima: con gli incassi già registrati o, dove mancano, con quelli attesi.
   esito.prossimiMesi = esito.prossimiMesi.map((f) => {
     const previsto = incassoAtteso(registro, f, esito.media);
-    return { ...f, margine: margineMese(f, { oggi, atteso: previsto ? previsto.importo : null, origine: previsto ? previsto.origine : null, quotaPer100: quotaDellAnno(registro, f.anno) }) };
+    return { ...f, margine: margineMese(f, { oggi, atteso: previsto ? previsto.importo : null, origine: previsto ? previsto.origine : null, daRendere: (previsto && previsto.daRendere) || 0, quotaPer100: quotaDellAnno(registro, f.anno) }) };
   });
+  esito.previsione = previsioneDelMese(registro, `${am}-${String(mm).padStart(2, '0')}`);
   esito.catene = catene(registro, oggi, esito.media);
 
   // Il contante: quanto c'è in tasca. I regali dell'anno del mese che si guarda: fuori dal conto del fisco.

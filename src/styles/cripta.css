@@ -498,3 +498,7 @@ html.app-mac .pagina { padding-top: 54px; }
   html { scroll-behavior: auto; }
   .fx *, .velo, .finestra { animation: none !important; transition: none !important; }
 }
+
+/* Le fatture: il filo con il gestionale */
+.collegamento { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; margin-bottom: 12px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.collegamento .linea .btn { flex: none; }

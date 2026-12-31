@@ -37,9 +37,14 @@ export async function togliFattura(archivio, fattura, { perSempre = false } = {}
 /** Porta nel registro un rapporto già letto. */
 export async function portaFatture(archivio, rapporto, adesso) {
   const esito = daGestionale(rapporto, archivio.registro, adesso);
-  for (const f of esito.nuove) await archivio.salva('fatture', f);
+  for (const f of [...esito.nuove, ...esito.aggiornate]) await archivio.salva('fatture', f);
   for (const f of esito.daTogliere) await togliFattura(archivio, f);
-  if (esito.impostazioni) await archivio.salvaImpostazioni(esito.impostazioni);
+  if (esito.impostazioni) {
+    // Le impostazioni si rileggono adesso: mentre si scrivevano le fatture può averle cambiate la banca.
+    const ora = archivio.registro.impostazioni || {};
+    const scartate = (ora.gestionale || {}).scartate;
+    await archivio.salvaImpostazioni({ ...ora, gestionale: { ...esito.impostazioni.gestionale, ...(scartate ? { scartate } : {}) } });
+  }
   return { nuove: esito.nuove.length, tolte: esito.daTogliere.length, riconosciute: esito.riconosciute };
 }
 

@@ -315,7 +315,7 @@ export function pressioneDebiti(alMese, media) {
  * @param {{oggi: string, atteso?: number|null, origine?: string|null, quotaPer100?: number}} opzioni
  *   atteso = quanto ci si aspetta di incassare dal lavoro nell'intero mese, lordo; quotaPer100 = euro per il fisco ogni 100 incassati
  */
-export function margineMese(f, { oggi, atteso = null, origine = null, quotaPer100 = 0 } = {}) {
+export function margineMese(f, { oggi, atteso = null, origine = null, quotaPer100 = 0, daRendere = 0 } = {}) {
   const fisse = Math.abs(f.totaleRicorrenti);
   const margine = euro(f.totaleEntrate - f.quotaFisco - fisse);
   const speso = Math.abs(f.totaleAltreUscite);
@@ -332,7 +332,9 @@ export function margineMese(f, { oggi, atteso = null, origine = null, quotaPer10
   if (tempo !== 'passato' && Number.isFinite(atteso) && atteso > lavoro + 0.005) {
     const ancora = euro(atteso - lavoro);
     const netto = euro(ancora * (1 - quotaPer100 / 100));
-    previsto = { origine, atteso: euro(atteso), ancora, netto, margine: euro(margine + netto), resta: euro(resta + netto), alGiorno: alGiorno(resta + netto) };
+    // daRendere: la parte incassata per conto d'altri, che va restituita e quindi non si può spendere.
+    const libero = euro(netto - daRendere);
+    previsto = { origine, atteso: euro(atteso), ancora, netto, ...(daRendere ? { daRendere } : {}), margine: euro(margine + libero), resta: euro(resta + libero), alGiorno: alGiorno(resta + libero) };
   }
   return {
     tempo,

@@ -5,6 +5,7 @@ import { CASSE, COEFFICIENTI, ENPAP, SOGLIA_RATE, profiloAnno, storiaAnno } from
 import { esc, soldi, percento, dataBreve, nomeMese, plurale } from './formati.js';
 import * as disegni from './disegni.js';
 import { polso } from './conti.js';
+import { spiegaGestionale } from './gestionale.js';
 
 /** Le schermate, nell'ordine in cui compaiono nell'indice. */
 export const SEZIONI = [['tributo', 'Il tributo'], ['scadenze', 'Le scadenze'], ['cassa', 'La cassa'], ['carte', 'Le carte'], ['catene', 'Le catene'], ['fatture', 'Le fatture'], ['patto', 'Il patto']];
@@ -207,7 +208,7 @@ function margine(v) {
   const mese = nomeMese(m.anno, m.mese);
   const vista = margineInVista(g);
   const p = g.previsto;
-  const base = p ? (p.origine === 'media' ? `la tua media (${soldi(p.atteso)} € incassati in un mese)` : `i tuoi conteggi (${soldi(p.atteso)} € attesi)`) : '';
+  const base = p ? (p.origine === 'media' ? `la tua media (${soldi(p.atteso)} € incassati in un mese)` : `dicono i tuoi conteggi (${soldi(p.atteso)} € attesi)`) : '';
   let frase;
   if (g.tempo === 'passato') {
     frase = g.resta >= 0 ? `${mese[0].toUpperCase()}${mese.slice(1)} si è chiuso con questo margine ancora in tasca.` : `A ${mese} è uscito più di quanto era libero: la differenza è venuta da ciò che c'era prima.`;
@@ -225,7 +226,7 @@ function margine(v) {
     frase = `Sono <b class="num">€ ${soldi(g.alGiorno)} al giorno</b> per i ${g.giorniRimasti} giorni che restano.`;
   }
   const seChiude = g.tempo === 'corrente' && p
-    ? `<div class="avviso">Se ${mese} chiude come ${base}, entrano ancora <b class="num">€ ${soldi(p.ancora)}</b>, <span class="num">${soldi(p.netto)}</span> tolta la quota per il fisco: ti resterebbero <b class="num">${conSegno(p.resta)}</b>${p.alGiorno > 0 && g.giorniRimasti > 1 ? `, <span class="num">${soldi(p.alGiorno)}</span> al giorno` : ''}.</div>`
+    ? `<div class="avviso">Se ${mese} chiude come ${base}, entrano ancora <b class="num">€ ${soldi(p.ancora)}</b>, <span class="num">${soldi(p.netto)}</span> tolta la quota per il fisco${p.daRendere > 0 ? `, e <span class="num">${soldi(p.daRendere)}</span> sono da rendere allo studio` : ''}: ti resterebbero <b class="num">${conSegno(p.resta)}</b>${p.alGiorno > 0 && g.giorniRimasti > 1 ? `, <span class="num">${soldi(p.alGiorno)}</span> al giorno` : ''}.</div>`
     : '';
   const quota = Math.round(g.usato * 100);
   const righe = [
@@ -236,7 +237,7 @@ function margine(v) {
     voceConto('Già speso', `− ${soldi(g.speso)}`),
     voceConto(g.tempo === 'passato' ? 'Rimasto' : 'Ti resta', conSegno(g.resta), 'somma'),
   ];
-  if (vista.stima) righe.push(voceConto(`Incassi attesi, tolta la quota per il fisco`, `+ ${soldi(p.netto)}`), voceConto('Margine stimato', conSegno(p.resta), 'somma'));
+  if (vista.stima) righe.push(voceConto(`Incassi attesi, tolta la quota per il fisco`, `+ ${soldi(p.netto)}`), ...(p.daRendere > 0 ? [voceConto('Da rendere allo studio', `− ${soldi(p.daRendere)}`)] : []), voceConto('Margine stimato', conSegno(p.resta), 'somma'));
   return `<div class="pannello margine p">
 <div class="capo">
 <div class="titolo">
@@ -308,6 +309,17 @@ ${note.map((n) => `<p class="nota">${n}</p>`).join('\n')}
 </div>`;
 }
 
+/** Quanto deve ancora entrare secondo i conteggi del gestionale: si vede sotto le entrate, ma non si somma a ciò che è entrato. */
+function attesoDaiConteggi(v) {
+  const p = v.previsione;
+  if (!p || v.margine.tempo === 'passato') return '';
+  const di = nomeMese(...p.di.split('-').map(Number));
+  const resa = p.daRendere > 0 ? ` Il tuo lavoro vale <b class="num">${soldi(p.compenso)}</b>; <b class="num">${soldi(p.daRendere)}</b> sono da rendere allo studio.`
+    : p.daRendere < 0 ? ` Il tuo lavoro vale <b class="num">${soldi(p.compenso)}</b>: lo studio ti deve <b class="num">${soldi(-p.daRendere)}</b>.` : '';
+  return `<div class="linea"><span>Ancora da fatturare, dai conteggi</span><span class="oro" style="font-weight: 600; white-space: nowrap">+ ${soldi(p.manca)}</span></div>
+<p class="nota">Conteggio di ${di}: <b class="num">${soldi(p.conteggio)}</b>, già fatturati <b class="num">${soldi(p.fatturato)}</b>.${resa}${p.incompleto ? ' Il conteggio non è ancora completo.' : ''}</p>`;
+}
+
 export function cassa(v, registro) {
   const m = v.cassa;
   const battito = polso(m);
@@ -346,6 +358,7 @@ ${disegni.bara()}
 <div class="etichetta">Il flusso di ${mese}</div>
 <div class="linea testa"><span>Entrate del mese</span><span class="grande">+ <span data-up>${soldi(m.totaleEntrate)}</span></span></div>
 ${dalLavoro || libere ? `<div class="elenco">${dalLavoro}${libere}</div>` : '<p class="nota">Ancora nessuna entrata in questo mese.</p>'}
+${attesoDaiConteggi(v)}
 <div class="linea somma"><span>Uscite ricorrenti</span><span>− ${soldi(Math.abs(m.totaleRicorrenti))}</span></div>
 ${ricorrenti ? `<div class="elenco">${ricorrenti}</div>` : '<p class="nota">Nessun evento ricorrente in questo mese.</p>'}
 ${m.altreUscite.length ? `<div class="linea somma"><span>Altre uscite <span class="muto" style="font-size: 13px">· ${plurale(m.altreUscite.length, 'movimento', 'movimenti')}</span></span><span>− ${soldi(Math.abs(m.totaleAltreUscite))}</span></div>` : ''}
@@ -539,8 +552,29 @@ ${pressione(v, false)}
 </section>`;
 }
 
-export function fatture(v) {
-  const righe = v.fatture.map((f) => `<tr class="tocca" data-azione="fattura" data-id="${esc(f.id)}"><th scope="row"><button type="button" class="legame" style="color: inherit; text-decoration: none; font-size: inherit; font-weight: inherit" data-azione="fattura" data-id="${esc(f.id)}">${esc(f.numero || 'senza numero')}</button></th><td data-e="emessa">${dataBreve(f.emessa) || '—'}</td><td data-e="incassata">${f.incassata ? dataBreve(f.incassata) : '<span class="stato oro">attende</span>'}</td><td class="destra">${soldi(f.importo)}</td><td class="destra rosso" data-e="al fisco">${soldi(f.quota)}</td></tr>`).join('\n');
+const quando = (iso) => new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+
+/** Il collegamento con il gestionale: a che punto è, e le fatture che là e qui non dicono la stessa cosa. */
+function collegamento(registro, g) {
+  const memoria = (registro.impostazioni && registro.impostazioni.gestionale) || {};
+  const arrivate = registro.fatture.filter((f) => f.gestionale).length;
+  let testo;
+  if (g.stato === 'leggo') testo = 'Leggo le fatture dal gestionale…';
+  else if (g.stato === 'errore') testo = esc(spiegaGestionale(g.codice));
+  else if (g.stato === 'pronto') testo = `Le fatture nuove entrano da sole.${g.riconosciute ? ` ${plurale(g.riconosciute, 'era già qui e non è stata ripetuta', 'erano già qui e non sono state ripetute')}.` : ''}`;
+  else testo = g.codice ? esc(spiegaGestionale(g.codice)) : 'Il collegamento non è ancora acceso: quando lo è, le fatture che emetti entrano qui da sole.';
+  const dettagli = [arrivate ? `${plurale(arrivate, 'fattura arrivata', 'fatture arrivate')} da lì` : '', memoria.stimaIl ? `conteggi del ${quando(memoria.stimaIl)}` : ''].filter(Boolean).join(' · ');
+  const note = (memoria.note || []).filter((n) => registro.fatture.some((f) => f.id === n.id)).map((n) => `<div class="avviso">${n.tipo === 'stornata'
+    ? `La fattura ${esc(n.numero)} nel gestionale è stata stornata, ma qui c'è ancora.`
+    : `La fattura ${esc(n.numero)} qui vale <b class="num">${soldi(n.qui)}</b>, nel gestionale <b class="num">${soldi(n.la)}</b>.`} <button type="button" class="legame" data-azione="fattura" data-id="${esc(n.id)}">Guardala</button></div>`).join('\n');
+  return `<div class="collegamento">
+<div class="linea"><span><span class="etichetta oro">Dal gestionale</span><br><span class="nota${g.stato === 'errore' ? ' rosso' : ''}">${testo}${dettagli ? ` ${dettagli[0].toUpperCase()}${dettagli.slice(1)}.` : ''}</span></span><button type="button" class="btn piccolo" data-azione="gestionale"${g.stato === 'leggo' ? ' disabled' : ''}>Rileggi</button></div>
+${note}
+</div>`;
+}
+
+export function fatture(v, registro, gestionale = { stato: 'spento', codice: null, riconosciute: 0 }) {
+  const righe = v.fatture.map((f) => `<tr class="tocca" data-azione="fattura" data-id="${esc(f.id)}"><th scope="row"><button type="button" class="legame" style="color: inherit; text-decoration: none; font-size: inherit; font-weight: inherit" data-azione="fattura" data-id="${esc(f.id)}">${esc(f.numero || 'senza numero')}</button>${f.gestionale ? '<span class="sub">dal gestionale</span>' : ''}</th><td data-e="emessa">${dataBreve(f.emessa) || '—'}</td><td data-e="incassata">${f.incassata ? dataBreve(f.incassata) : '<span class="stato oro">attende</span>'}</td><td class="destra">${soldi(f.importo)}</td><td class="destra rosso" data-e="al fisco">${soldi(f.quota)}</td></tr>`).join('\n');
   const quote = v.fatture.reduce((t, f) => t + f.quota, 0);
   return `<div id="vista-fatture" class="pannello p">
 <div class="capo">
@@ -550,6 +584,7 @@ ${disegni.penna()}
 </div>
 <button type="button" class="btn primo" data-azione="fattura">+ Registra fattura</button>
 </div>
+${collegamento(registro, gestionale)}
 ${v.fatture.length ? `<div class="scorri"><table class="t pila" style="min-width: 560px">
 <thead><tr><th scope="col" style="width: 20%">Numero</th><th scope="col" style="width: 20%">Emessa</th><th scope="col" style="width: 20%">Incassata</th><th scope="col" class="destra" style="width: 20%">Importo</th><th scope="col" class="destra" style="width: 20%">Da accantonare</th></tr></thead>
 <tbody>

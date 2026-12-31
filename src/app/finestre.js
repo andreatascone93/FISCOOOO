@@ -6,6 +6,7 @@ import {
 } from '../engine/index.js';
 import { esc, soldi, dataBreve, nomeMese, numeroDaCampo, idNuovo, plurale, percento } from './formati.js';
 import { ARCANI } from './disegni.js';
+import { togliFattura } from './gestionale.js';
 import { CONNETTORE, banca, nonDallaBanca, scriviMovimenti, senzaAppunti, spiegaBanca } from './banca.js';
 import { registroDaTesto, registroInTesto, registroVuoto } from './archivio.js';
 
@@ -208,7 +209,8 @@ export function apriFattura(ctx, id, iniziali) {
     testo: "Per il fisco conta il giorno dell'incasso. Se non è ancora stata pagata, lascia vuota la data di incasso.",
     campi: [
       { id: 'numero', etichetta: 'Numero', tipo: 'testo', obbligatorio: true, meta: true },
-      { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
+      // Una nota di credito arrivata dal gestionale è negativa, e deve poter essere salvata di nuovo.
+      { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: !(esistente && esistente.importo < 0), meta: true },
       { id: 'emessa', etichetta: 'Emessa il', tipo: 'data', obbligatorio: true, meta: true },
       { id: 'incassata', etichetta: 'Incassata il', tipo: 'data', meta: true },
       ...(tasche.length ? [{ id: 'conto', etichetta: 'Dove è arrivata', tipo: 'scelta', opzioni: [{ valore: '', nome: 'Sul conto' }, ...tasche.map((c) => ({ valore: c.id, nome: `In contanti: ${c.nome}` }))] }] : []),
@@ -220,6 +222,7 @@ export function apriFattura(ctx, id, iniziali) {
     valori: iniziali || esistente || { numero: prossimoNumero(registro, anno), emessa: oggi, incassata: oggi },
     salva: (v) => {
       const f = { id: esistente ? esistente.id : idNuovo(), numero: v.numero, importo: v.importo, emessa: v.emessa, incassata: v.incassata || null };
+      if (esistente && esistente.gestionale) f.gestionale = esistente.gestionale;
       if (v.nota) f.nota = v.nota;
       if (v.conto) f.conto = v.conto;
       else if (esistente && esistente.conto && !tasche.some((c) => c.id === esistente.conto)) f.conto = esistente.conto;
@@ -230,9 +233,8 @@ export function apriFattura(ctx, id, iniziali) {
     elimina: esistente ? {
       nome: 'Elimina',
       azione: async () => {
-        const legati = registro.movimenti.filter((m) => m.fattura === esistente.id).map(({ fattura, ...m }) => m);
-        if (legati.length) await archivio.salvaMovimenti(legati);
-        await archivio.elimina('fatture', esistente.id);
+        // Se arrivava dal gestionale, alla prossima lettura non deve tornare.
+        await togliFattura(archivio, esistente, { perSempre: true });
       },
     } : null,
   });
