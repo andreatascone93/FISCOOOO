@@ -1,9 +1,12 @@
 // Le finestre in cui si scrive nel registro: fatture, versamenti, eventi ricorrenti, movimenti, carte,
 // e quelle per importare un estratto conto o portare il registro dentro e fuori.
 
-import { CASSE, COEFFICIENTI, abbina, conImpronta, destinazioni, movimentiDaCsv, parolaChiave, pianoFinanziamento, soloNuovi } from '../engine/index.js';
+import {
+  CASSE, COEFFICIENTI, abbina, conImpronta, destinazioni, eDebito, euro, movimentiDaCsv, parolaChiave, pianoFinanziamento, saldoConto, sembraDebito, soloNuovi,
+} from '../engine/index.js';
 import { esc, soldi, dataBreve, nomeMese, numeroDaCampo, idNuovo, plurale, percento } from './formati.js';
 import { ARCANI } from './disegni.js';
+import { togliFattura } from './gestionale.js';
 import { CONNETTORE, banca, nonDallaBanca, scriviMovimenti, senzaAppunti, spiegaBanca } from './banca.js';
 import { registroDaTesto, registroInTesto, registroVuoto } from './archivio.js';
 
@@ -198,15 +201,19 @@ export function apriFattura(ctx, id, iniziali) {
   const registro = archivio.registro;
   const esistente = id ? registro.fatture.find((f) => f.id === id) : null;
   const anno = Number(oggi.slice(0, 4));
+  // Un compenso pagato in contanti resta reddito, ma finisce in tasca e non sul conto.
+  const tasche = registro.conti.filter((c) => c.tipo === 'contante');
   modulo({
     chiave: 'fattura', argomento: id || null,
     titolo: esistente ? `Fattura ${esistente.numero || ''}` : 'Registra una fattura',
     testo: "Per il fisco conta il giorno dell'incasso. Se non è ancora stata pagata, lascia vuota la data di incasso.",
     campi: [
       { id: 'numero', etichetta: 'Numero', tipo: 'testo', obbligatorio: true, meta: true },
-      { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
+      // Una nota di credito arrivata dal gestionale è negativa, e deve poter essere salvata di nuovo.
+      { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: !(esistente && esistente.importo < 0), meta: true },
       { id: 'emessa', etichetta: 'Emessa il', tipo: 'data', obbligatorio: true, meta: true },
       { id: 'incassata', etichetta: 'Incassata il', tipo: 'data', meta: true },
+      ...(tasche.length ? [{ id: 'conto', etichetta: 'Dove è arrivata', tipo: 'scelta', opzioni: [{ valore: '', nome: 'Sul conto' }, ...tasche.map((c) => ({ valore: c.id, nome: `In contanti: ${c.nome}` }))] }] : []),
       { id: 'nota', etichetta: 'Nota', tipo: 'testo', aiuto: 'Facoltativa. Meglio non scriverci nomi di clienti.' },
       { id: 'cassa', etichetta: 'Cassa di questa fattura', tipo: 'scelta', opzioni: CASSE_SCELTA, avanzato: true },
       { id: 'coefficiente', etichetta: 'Coefficiente di questa fattura', tipo: 'scelta', opzioni: [{ valore: '', nome: 'Come da patto' }, ...COEFFICIENTI.map((c) => ({ valore: c.id, nome: `${percento(c.coeff)}% · ${c.label}` }))], avanzato: true },
@@ -215,7 +222,10 @@ export function apriFattura(ctx, id, iniziali) {
     valori: iniziali || esistente || { numero: prossimoNumero(registro, anno), emessa: oggi, incassata: oggi },
     salva: (v) => {
       const f = { id: esistente ? esistente.id : idNuovo(), numero: v.numero, importo: v.importo, emessa: v.emessa, incassata: v.incassata || null };
+      if (esistente && esistente.gestionale) f.gestionale = esistente.gestionale;
       if (v.nota) f.nota = v.nota;
+      if (v.conto) f.conto = v.conto;
+      else if (esistente && esistente.conto && !tasche.some((c) => c.id === esistente.conto)) f.conto = esistente.conto;
       if (v.cassa) f.cassa = v.cassa;
       if (v.coefficiente) f.coefficiente = v.coefficiente;
       return archivio.salva('fatture', f);
@@ -223,9 +233,8 @@ export function apriFattura(ctx, id, iniziali) {
     elimina: esistente ? {
       nome: 'Elimina',
       azione: async () => {
-        const legati = registro.movimenti.filter((m) => m.fattura === esistente.id).map(({ fattura, ...m }) => m);
-        if (legati.length) await archivio.salvaMovimenti(legati);
-        await archivio.elimina('fatture', esistente.id);
+        // Se arrivava dal gestionale, alla prossima lettura non deve tornare.
+        await togliFattura(archivio, esistente, { perSempre: true });
       },
     } : null,
   });
@@ -292,16 +301,20 @@ export function apriRicorrente(ctx, id, iniziali) {
       { id: 'ogniMesi', etichetta: 'Ogni quanto', tipo: 'scelta', meta: true, opzioni: [{ valore: 1, nome: 'Ogni mese' }, { valore: 2, nome: 'Ogni due mesi' }, { valore: 3, nome: 'Ogni tre mesi' }, { valore: 6, nome: 'Ogni sei mesi' }, { valore: 12, nome: "Una volta l'anno" }] },
       { id: 'dal', etichetta: 'A partire da', tipo: 'mese', obbligatorio: true, meta: true },
       { id: 'rate', etichetta: 'Numero di rate', tipo: 'intero', minimo: 1, massimo: 600, meta: true, aiuto: 'Vuoto se non ha fine.' },
+      { id: 'debito', etichetta: 'È la rata di un debito: contala nella pressione delle catene', tipo: 'spunta' },
       { id: 'al', etichetta: 'Ultimo mese', tipo: 'mese', aiuto: 'Solo se finisce in un mese preciso.', avanzato: true },
     ],
     titoloAvanzato: 'Data di fine',
-    valori: iniziali || esistente || { giorno: 1, ogniMesi: 1, dal: `${vista.mese.anno}-${String(vista.mese.mese).padStart(2, '0')}` },
+    valori: iniziali || (esistente ? { ...esistente, debito: eDebito(esistente) } : { giorno: 1, ogniMesi: 1, dal: `${vista.mese.anno}-${String(vista.mese.mese).padStart(2, '0')}` }),
     salva: (v) => {
       const e = { id: esistente ? esistente.id : idNuovo(), etichetta: v.etichetta, importo: v.importo, giorno: v.giorno, dal: v.dal };
       if (v.conto) e.conto = v.conto;
       if (Number(v.ogniMesi) > 1) e.ogniMesi = Number(v.ogniMesi);
       if (v.rate) e.rate = v.rate;
       if (v.al) e.al = v.al;
+      // La spunta si scrive solo quando dice una cosa diversa da ciò che il nome lascia intendere, o se era già stata scelta.
+      const spunta = Boolean(v.debito);
+      if (spunta !== sembraDebito(v.etichetta) || (esistente && typeof esistente.debito === 'boolean')) e.debito = spunta;
       if (esistente && esistente.parole) e.parole = esistente.parole;
       return archivio.salva('ricorrenti', e);
     },
@@ -394,15 +407,16 @@ export function apriMovimento(ctx, id, iniziali) {
   const { archivio, oggi } = ctx;
   const registro = archivio.registro;
   const esistente = id ? registro.movimenti.find((m) => m.id === id) : null;
+  const tasche = registro.conti.filter((c) => c.tipo === 'contante');
   const legame = esistente
-    ? (esistente.ricorrente ? `ric:${esistente.ricorrente}` : esistente.fattura ? `fat:${esistente.fattura}` : esistente.tributo ? 'tributo' : esistente.giroconto ? 'giroconto' : esistente.perCarta ? `carta:${esistente.perCarta}` : '')
+    ? (esistente.regalo ? 'regalo' : esistente.giroconto && esistente.verso ? `tasca:${esistente.verso}` : esistente.ricorrente ? `ric:${esistente.ricorrente}` : esistente.fattura ? `fat:${esistente.fattura}` : esistente.tributo ? 'tributo' : esistente.giroconto ? 'giroconto' : esistente.perCarta ? `carta:${esistente.perCarta}` : '')
     : '';
   const anno = (esistente ? esistente.data : oggi).slice(0, 4);
   const fatture = registro.fatture.filter((f) => (f.incassata || f.emessa || '').startsWith(anno) || (esistente && esistente.fattura === f.id));
   modulo({
     chiave: 'movimento', argomento: id || null,
     titolo: esistente ? 'Movimento' : 'Nuovo movimento',
-    testo: esistente && (esistente.origine === 'file' || esistente.origine === 'banca') ? "Arrivato dalla banca. Se l'abbinamento è sbagliato, correggilo qui: la prossima volta me ne ricordo." : 'Una spesa o un’entrata fuori dagli eventi ricorrenti.',
+    testo: esistente && (esistente.origine === 'file' || esistente.origine === 'banca') ? "Arrivato dalla banca. Se l'abbinamento è sbagliato, correggilo qui: la prossima volta me ne ricordo." : 'Una spesa o un’entrata fuori dagli eventi ricorrenti. Un regalo si segna qui: entra nella cassa, non nel reddito.',
     campi: [
       { id: 'verso', etichetta: 'Verso', tipo: 'scelta', opzioni: [{ valore: 'uscita', nome: 'Uscita' }, { valore: 'entrata', nome: 'Entrata' }], meta: true },
       { id: 'importo', etichetta: 'Importo, €', tipo: 'soldi', obbligatorio: true, positivo: true, meta: true },
@@ -413,6 +427,8 @@ export function apriMovimento(ctx, id, iniziali) {
         id: 'legame', etichetta: 'Riconosciuto come', tipo: 'scelta',
         opzioni: [
           { valore: '', nome: 'Niente: una spesa o un’entrata libera' },
+          { valore: 'regalo', nome: 'Regalo o entrata esente: non è reddito' },
+          ...tasche.map((c) => ({ valore: `tasca:${c.id}`, nome: `Prelievo: il denaro finisce in ${c.nome}` })),
           ...registro.ricorrenti.map((e) => ({ valore: `ric:${e.id}`, nome: `Evento ricorrente: ${e.etichetta}` })),
           ...fatture.map((f) => ({ valore: `fat:${f.id}`, nome: `Incasso della fattura ${f.numero || ''} (${soldi(f.importo)})` })),
           { valore: 'tributo', nome: 'Pagamento di un tributo (già contato nelle scadenze)' },
@@ -428,7 +444,14 @@ export function apriMovimento(ctx, id, iniziali) {
       if (esistente && esistente.impronta) m.impronta = esistente.impronta;
       if (esistente && esistente.banca) m.banca = esistente.banca;
       const scelta = v.legame || '';
-      if (scelta.startsWith('ric:')) {
+      if (scelta === 'regalo') {
+        if (v.verso !== 'entrata') return 'Un regalo è un’entrata: cambia il verso, oppure togli “regalo”.';
+        m.regalo = true;
+      } else if (scelta.startsWith('tasca:')) {
+        if (v.verso !== 'uscita' || v.conto === scelta.slice(6)) return 'Un prelievo è un’uscita da un conto o da una carta, non dal contante.';
+        m.giroconto = true;
+        m.verso = scelta.slice(6);
+      } else if (scelta.startsWith('ric:')) {
         m.ricorrente = scelta.slice(4);
         m.competenza = esistente && esistente.ricorrente === m.ricorrente && esistente.competenza ? esistente.competenza : v.data.slice(0, 7);
         // L'abbinamento fatto a mano insegna: la prossima volta l'esercente viene riconosciuto da solo.
@@ -460,12 +483,44 @@ export function apriMovimento(ctx, id, iniziali) {
   });
 }
 
+/** Il contante: un conto di cui si tiene il saldo a mano, partendo da quanto si è contato. */
+export function apriContante(ctx, id, iniziali) {
+  const { archivio } = ctx;
+  const registro = archivio.registro;
+  const esistente = id ? registro.conti.find((c) => c.id === id) : null;
+  const attuale = esistente ? saldoConto(esistente, registro) : 0;
+  const usati = new Set(registro.conti.map((c) => c.arcano));
+  modulo({
+    chiave: 'contante', argomento: id || null,
+    titolo: esistente ? esistente.nome : 'Il contante',
+    testo: 'Ciò che hai in tasca. Regali, compensi pagati a mano, prelievi e spese in contanti passano da qui: il saldo si aggiorna da solo.',
+    campi: [
+      { id: 'nome', etichetta: 'Nome', tipo: 'testo', obbligatorio: true, meta: true },
+      { id: 'arcano', etichetta: 'Arcano', tipo: 'scelta', opzioni: ARCANI.map((a) => ({ valore: a.id, nome: a.nome })), meta: true },
+      { id: 'inTasca', etichetta: 'In tasca adesso, €', tipo: 'soldi', aiuto: esistente ? 'Se contando trovi una cifra diversa, scrivila: riparto da lì.' : 'Quanto hai contato oggi. Da qui in poi lo aggiorno con i movimenti.' },
+      { id: 'descrizione', etichetta: 'A che cosa serve', tipo: 'testo', segnaposto: 'Le spese spicciole' },
+    ],
+    valori: iniziali || (esistente ? { ...esistente, inTasca: attuale } : { nome: 'Contante', arcano: usati.has('denari') ? (ARCANI.find((a) => !usati.has(a.id)) || ARCANI[0]).id : 'denari', inTasca: 0 }),
+    salva: (v) => {
+      const contato = v.inTasca ?? attuale;
+      if (contato < 0) return 'In tasca non si può avere meno di zero.';
+      const c = { id: esistente ? esistente.id : idNuovo(), nome: v.nome, tipo: 'contante', arcano: v.arcano };
+      if (v.descrizione) c.descrizione = v.descrizione;
+      // Il punto di partenza si sposta di quanto il conteggio a mano differisce da quello tenuto dal registro.
+      c.saldoIniziale = euro(((esistente && esistente.saldoIniziale) || 0) + (contato - attuale));
+      return archivio.salva('conti', c);
+    },
+    elimina: esistente ? { nome: 'Elimina', azione: () => archivio.elimina('conti', esistente.id) } : null,
+  });
+}
+
 export function apriConto(ctx, id, iniziali) {
   const { archivio } = ctx;
   const registro = archivio.registro;
   const esistente = id ? registro.conti.find((c) => c.id === id) : null;
+  if (esistente && esistente.tipo === 'contante') { apriContante(ctx, id, iniziali); return; }
   const usati = new Set(registro.conti.map((c) => c.arcano));
-  const libero = (ARCANI.find((a) => !usati.has(a.id)) || ARCANI[0]).id;
+  const libero = (ARCANI.find((a) => !usati.has(a.id) && a.id !== 'denari') || ARCANI[0]).id;
   modulo({
     chiave: 'conto', argomento: id || null,
     titolo: esistente ? esistente.nome : 'Nuova carta o conto',
@@ -724,7 +779,7 @@ export function apriSvuota(ctx) {
   apriSostituzione(ctx, { titolo: 'Svuota il registro', testo: 'Cancella tutto e ricomincia da zero. Se non hai una copia, esportala prima.', conFile: false, conferma: 'Svuota tutto', nuovo: registroVuoto() });
 }
 
-const RIAPRI = { fattura: apriFattura, ricorrente: apriRicorrente, finanziamento: apriFinanziamento, movimento: apriMovimento, conto: apriConto, versamento: (ctx, id, valori) => apriVersamento(ctx, { id }, valori) };
+const RIAPRI = { fattura: apriFattura, ricorrente: apriRicorrente, finanziamento: apriFinanziamento, movimento: apriMovimento, conto: apriConto, contante: apriContante, versamento: (ctx, id, valori) => apriVersamento(ctx, { id }, valori) };
 
 /** Rimette aperta la finestra che c'era prima di un ricaricamento, con ciò che era stato digitato. */
 export function riapri(ctx, salvata) {

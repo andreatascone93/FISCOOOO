@@ -15,7 +15,7 @@ export function registroEsempio(anno) {
     fatture.push({ id: `es-f${i + 1}`, numero: `${n}/${a}`, emessa, incassata: emessa, importo });
   });
   fatture.push({ id: 'es-f97', numero: `11/${anno}`, emessa: `${anno}-12-02`, incassata: `${anno}-12-02`, importo: 640 });
-  fatture.push({ id: 'es-f98', numero: `12/${anno}`, emessa: `${anno}-12-09`, incassata: `${anno}-12-11`, importo: 480 });
+  fatture.push({ id: 'es-f98', numero: `12/${anno}`, emessa: `${anno}-12-09`, incassata: `${anno}-12-11`, importo: 480, conto: 'es-tasca' });
   fatture.push({ id: 'es-f99', numero: `13/${anno}`, emessa: `${anno}-12-10`, incassata: null, importo: 300 });
 
   return {
@@ -31,20 +31,27 @@ export function registroEsempio(anno) {
       { id: 'es-cc', nome: 'Conto corrente', descrizione: 'Affitti, rate e finanziamenti', arcano: 'torre', tipo: 'conto' },
       { id: 'es-carta', nome: 'Carta di tutti i giorni', descrizione: 'Le spese quotidiane', arcano: 'ruota', tipo: 'carta', budget: 300 },
       { id: 'es-credito', nome: 'Carta di credito', descrizione: 'Abbonamenti e patti ricorrenti', arcano: 'diavolo', tipo: 'carta', budget: 120 },
+      { id: 'es-tasca', nome: 'Contante', descrizione: 'Le spese spicciole', arcano: 'denari', tipo: 'contante', saldoIniziale: 60 },
     ],
     ricorrenti: [
       { id: 'es-r1', etichetta: 'Affitto dello studio', importo: 420, giorno: 5, dal: `${prima}-01`, conto: 'es-cc' },
-      { id: 'es-r2', tipo: 'finanziamento', etichetta: 'Portatile nuovo', finanziato: 549, importo: 49.9, giorno: 15, dal: `${anno}-06`, rate: 12, conto: 'es-cc' },
-      { id: 'es-r6', tipo: 'finanziamento', etichetta: 'Arredi dello studio', finanziato: 6000, importo: 185.4, giorno: 10, dal: `${prima}-04`, rate: 36, conto: 'es-cc' },
+      { id: 'es-r2', tipo: 'finanziamento', etichetta: 'Stampante nuova', finanziato: 240, importo: 20.9, giorno: 15, dal: `${anno}-06`, rate: 12, conto: 'es-cc' },
+      { id: 'es-r6', tipo: 'finanziamento', etichetta: 'Arredi dello studio', finanziato: 900, importo: 27.4, giorno: 10, dal: `${prima}-04`, rate: 36, conto: 'es-cc' },
       { id: 'es-r3', etichetta: 'Palestra', importo: 39, giorno: 1, dal: `${prima}-09`, conto: 'es-credito' },
       { id: 'es-r4', etichetta: 'Musica e film', importo: 24.98, giorno: 12, dal: `${prima}-01`, conto: 'es-credito' },
       { id: 'es-r5', etichetta: 'Telefono', importo: 9.99, giorno: 20, dal: `${prima}-01`, conto: 'es-carta' },
+      // Una rata rimasta tra gli eventi ricorrenti, senza piano: conta nella pressione, ma non si sa quando finisce.
+      { id: 'es-r7', etichetta: 'Divano, rate del negozio', importo: 12.9, giorno: 18, dal: `${anno}-09`, conto: 'es-cc' },
     ],
     movimenti: [
       { id: 'es-m1', data: `${anno}-12-03`, importo: -23.4, descrizione: 'Supermercato', conto: 'es-carta', origine: 'esempio' },
       { id: 'es-m2', data: `${anno}-12-09`, importo: -61, descrizione: 'Libreria', conto: 'es-carta', origine: 'esempio' },
       { id: 'es-m3', data: `${anno}-12-12`, importo: -24.98, descrizione: 'Musica e film', conto: 'es-credito', origine: 'esempio', ricorrente: 'es-r4', competenza: `${anno}-12` },
       { id: 'es-m4', data: `${anno}-12-14`, importo: -37.5, descrizione: 'Trattoria', conto: 'es-carta', origine: 'esempio' },
+      // Il contante: un regalo (non è reddito), un prelievo dal conto e una spesa al mercato.
+      { id: 'es-m5', data: `${anno}-12-06`, importo: 150, descrizione: 'Regalo di compleanno', conto: 'es-tasca', origine: 'esempio', regalo: true },
+      { id: 'es-m6', data: `${anno}-12-08`, importo: -100, descrizione: 'Prelievo allo sportello', conto: 'es-cc', origine: 'esempio', giroconto: true, verso: 'es-tasca' },
+      { id: 'es-m7', data: `${anno}-12-10`, importo: -18.5, descrizione: 'Mercato', conto: 'es-tasca', origine: 'esempio' },
     ],
     impostazioni: { inizioAttivita: prima, inizioEnpap: prima },
   };

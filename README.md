@@ -7,6 +7,9 @@ horror elegante, numeri sempre leggibili.
 
 ## Cosa fa
 
+Sette schermate, una alla volta, con l'indice a fianco (in alto sugli schermi stretti).
+Il polso della cassa, con il margine che resta nel mese, è in vista su tutte.
+
 - **Il tributo**: imposta sostitutiva (5% o 15%), coefficiente di redditività,
   contributi (ENPAP, Gestione Separata INPS, altra cassa o nessuna), principio di
   cassa, deduzione dei contributi versati nell'anno.
@@ -17,6 +20,15 @@ horror elegante, numeri sempre leggibili.
   Ciò che è stato versato resta scritto anche se non corrisponde a una scadenza prevista.
 - **La cassa del mese**: entrate, eventi ricorrenti (affitti, abbonamenti), rate
   dei finanziamenti, altre uscite, quota da tenere per il fisco, ciò che resta.
+  Il **margine di spesa** dice quanto si può ancora spendere nel mese, tolte la quota
+  per il fisco e le uscite fisse, e quanto fa al giorno; per i mesi che devono ancora
+  venire è una stima sulla media degli incassi.
+- **La pressione**: quanto pesano le rate sui guadagni medi degli ultimi dodici mesi,
+  al netto e al lordo del fisco, con la soglia di un terzo. Contano anche le rate
+  rimaste tra gli eventi ricorrenti senza un piano: si riconoscono dal nome, e una spunta decide.
+- **Contante e regali**: il contante è un conto di cui si tiene il saldo, tra regali,
+  prelievi, spese e compensi pagati a mano. Un regalo entra nella cassa e nel margine
+  ma non è reddito: niente imposta, niente contributi.
 - **Le catene**: i finanziamenti. Si scrivono importo finanziato, numero di rate e
   rata; l'app conta rate pagate, residuo, costo, tasso effettivo e mese dell'ultima rata.
 - **Le carte**: ogni conto o carta ha il suo arcano e il suo budget. Gli estratti

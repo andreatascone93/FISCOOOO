@@ -6,3 +6,4 @@ export * from './importa.js';
 export * from './abbina.js';
 export * from './util.js';
 export * from './banca.js';
+export * from './gestionale.js';

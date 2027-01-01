@@ -160,6 +160,61 @@ export const pergamena = () => `<svg aria-hidden="true" width="68" height="65" v
 <g class="seal"><circle cx="63" cy="56" r="11" fill="var(--deep)" stroke="var(--acc)" stroke-width="1.2"></circle><path d="M56 56q7-7 14 0q-7 7-14 0z" stroke="var(--gold)" stroke-width="1"></path><circle cx="63" cy="56" r="1.8" fill="var(--gold)"></circle></g>
 </svg>`;
 
+const VETRO = 'M17 9H43V19C43 32 32 38 32 46C32 54 43 60 43 73V83H17V73C17 60 28 54 28 46C28 38 17 32 17 19Z';
+
+/**
+ * La clessidra del margine: sopra, in oro, ciò che resta da spendere; sotto, in rosso, ciò che è già andato.
+ * @param {number} usato frazione del margine già spesa, da 0 a 1
+ * @param {boolean} scorre se la sabbia sta ancora cadendo (il mese è in corso)
+ */
+export function clessidra(usato, scorre = true) {
+  const u = Math.min(1, Math.max(0, usato || 0));
+  const su = (15 + 31 * u).toFixed(1);
+  const giu = (83 - 30 * u).toFixed(1);
+  return `<svg class="clessidra" aria-hidden="true" width="62" height="95" viewBox="0 0 60 92" fill="none" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block">
+<defs><clipPath id="vetro"><path d="${VETRO}"></path></clipPath></defs>
+<g clip-path="url(#vetro)">
+<rect x="15" y="${su}" width="30" height="${(46 - su).toFixed(1)}" fill="var(--gold)" opacity=".9"></rect>
+<rect x="15" y="${giu}" width="30" height="${(83 - giu).toFixed(1)}" fill="var(--acc)" opacity=".85"></rect>
+${scorre && u < 1 ? `<path class="granelli" d="M30 45V${giu}" stroke="var(--gold)" stroke-width="1.3" stroke-dasharray="1.5 3.5"></path>` : ''}
+</g>
+<path d="${VETRO}" stroke="var(--ink)" stroke-width="1.2"></path>
+<path d="M13 6v80M47 6v80" stroke="var(--line)" stroke-width="1.2"></path>
+<path d="M10 6h40M10 86h40" stroke="var(--gold)" stroke-width="2.4"></path>
+</svg>`;
+}
+
+/**
+ * La morsa: due ganasce che si chiudono su una moneta. Più le rate pesano sui guadagni, più stringe;
+ * oltre un terzo la moneta si incrina.
+ * @param {number|null} frazione rate diviso guadagni medi
+ * @param {string} livello libero, lieve, seria, grave, ignota
+ */
+export function morsa(frazione, livello) {
+  const f = Math.min(0.5, Math.max(0, frazione || 0));
+  const spazio = 13 * (1 - f / 0.5);
+  const sx = (45 - spazio).toFixed(1);
+  const dx = (71 + spazio).toFixed(1);
+  const grave = livello === 'grave';
+  const viva = livello === 'seria' || grave;
+  const filetti = [];
+  for (let x = Number(dx) + 19; x < 114; x += 5) filetti.push(`M${x.toFixed(1)} 33.6l2 4.8`);
+  const righe = (x) => [22, 30, 38, 46, 54].map((y) => `M${x} ${y}h6`).join('');
+  return `<svg class="morsa${viva ? ' viva' : ''}" aria-hidden="true" width="132" height="72" viewBox="0 0 132 72" fill="none" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block; max-width: 100%; height: auto">
+<path d="M6 64h120M14 64v4M118 64v4" stroke="var(--gold)" stroke-width="1.2"></path>
+<path d="M${(Number(dx) + 14).toFixed(1)} 36H119" stroke="var(--ink)" stroke-width="2.4"></path>
+<path d="${filetti.join('')}" stroke="var(--bg)" stroke-width="1"></path>
+<g class="vite"><path d="M121 23v26" stroke="var(--gold)" stroke-width="2"></path><circle cx="121" cy="23" r="2.4" fill="var(--gold)"></circle><circle cx="121" cy="49" r="2.4" fill="var(--gold)"></circle></g>
+${grave
+    ? '<ellipse cx="58" cy="36" rx="11.8" ry="14.6" fill="var(--bg)" stroke="var(--acc)" stroke-width="1.5"></ellipse><ellipse cx="58" cy="36" rx="8.4" ry="10.6" stroke="var(--gold)" stroke-width="0.7"></ellipse>'
+    : `<circle cx="58" cy="36" r="13" fill="var(--bg)" stroke="var(--gold)" stroke-width="1.5"${livello === 'libero' ? ' class="moon"' : ''}></circle><circle cx="58" cy="36" r="9.4" stroke="var(--gold)" stroke-width="0.7"></circle>`}
+<text x="58" y="40.4" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="600" fill="var(--gold)">€</text>
+${grave ? '<path d="M57 21.6l-2.6 5.2 3.6 2.6-1.8 4M60 50.4l1.8-4.2-2.8-2.2" stroke="var(--acc)" stroke-width="1.2"></path>' : ''}
+<g class="ganascia-sx"><path d="M${(sx - 14).toFixed(1)} 12h14v52h-14z" fill="var(--pan)" stroke="var(--gold)" stroke-width="1.2"></path><path d="${righe((sx - 10).toFixed(1))}" stroke="var(--line)" stroke-width="1.2"></path></g>
+<g class="ganascia-dx"><path d="M${dx} 12h14v52h-14z" fill="var(--pan)" stroke="var(--gold)" stroke-width="1.2"></path><path d="${righe((Number(dx) + 4).toFixed(1))}" stroke="var(--line)" stroke-width="1.2"></path></g>
+</svg>`;
+}
+
 const TAROCCHI = {
   torre: `<svg aria-hidden="true" width="140" height="220" viewBox="0 0 140 220" fill="none" stroke-linecap="round" stroke-linejoin="round" style="flex: 0 0 auto; display: block">
 <rect x="2" y="2" width="136" height="216" rx="8" fill="var(--bg)" stroke="var(--gold)" stroke-width="1.4"></rect>
@@ -259,6 +314,27 @@ const TAROCCHI = {
 <circle class="rosa" cx="53.5" cy="153" r="4.4" fill="var(--acc)" stroke="var(--deep)" stroke-width="1"></circle>
 <text x="70" y="202" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, serif" font-size="13" letter-spacing="2.4" fill="var(--ink)">LA MORTE</text>
 </svg>`,
+  denari: `<svg aria-hidden="true" width="140" height="220" viewBox="0 0 140 220" fill="none" stroke-linecap="round" stroke-linejoin="round" style="display: block">
+<rect x="2" y="2" width="136" height="216" rx="8" fill="var(--bg)" stroke="var(--gold)" stroke-width="1.4"></rect>
+<rect x="9" y="9" width="122" height="202" rx="4" stroke="var(--gold)" stroke-width="0.8"></rect>
+<text x="70" y="29" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, serif" font-size="15" fill="var(--gold)">I</text>
+<path d="M22 180h96" stroke="var(--gold)" stroke-width="1"></path>
+<path class="moon" d="M44 75l-6-3.5M55 64l-3.5-6M70 60v-7M85 64l3.5-6M96 75l6-3.5" stroke="var(--gold)" stroke-width="1.1"></path>
+<path class="spark" d="M36 45L37.3 48.7L41 50L37.3 51.3L36 55L34.7 51.3L31 50L34.7 48.7Z" fill="var(--gold)"></path>
+<path class="spark" style="animation-delay: 2.6s" d="M106 48L107.1 50.9L110 52L107.1 53.1L106 56L104.9 53.1L102 52L104.9 50.9Z" fill="var(--gold)"></path>
+<path d="M64 180v-24M76 180v-24" stroke="var(--ink)" stroke-width="2.2"></path>
+<g fill="var(--ink)"><circle cx="63" cy="152" r="2"></circle><circle cx="67.6" cy="151" r="2"></circle><circle cx="72.4" cy="151" r="2"></circle><circle cx="77" cy="152" r="2"></circle></g>
+<path d="M63 149l-5-15M67.6 148l-2.6-15M72.4 148l2.6-15M77 149l5-15" stroke="var(--ink)" stroke-width="1.8"></path>
+<g class="gira">
+<circle cx="70" cy="90" r="24" fill="var(--bg)" stroke="var(--gold)" stroke-width="1.5"></circle>
+<circle cx="70" cy="90" r="18.5" stroke="var(--gold)" stroke-width="0.8"></circle>
+<text x="70" y="98.6" text-anchor="middle" font-family="Inter, system-ui, sans-serif" font-size="24" font-weight="600" fill="var(--gold)">€</text>
+</g>
+<path d="M58 133l-5-10l-3-14M65 133l-2.4-9l-0.6-10M75 133l2.4-9l0.6-10M82 133l5-10l3-14" stroke="var(--ink)" stroke-width="2"></path>
+<g fill="var(--ink)"><circle cx="53" cy="123" r="1.6"></circle><circle cx="62.6" cy="124" r="1.6"></circle><circle cx="77.4" cy="124" r="1.6"></circle><circle cx="87" cy="123" r="1.6"></circle><circle cx="58" cy="133.5" r="1.7"></circle><circle cx="65" cy="133" r="1.7"></circle><circle cx="75" cy="133" r="1.7"></circle><circle cx="82" cy="133.5" r="1.7"></circle></g>
+<path class="goccia" d="M70 116q2.4 4.6 0 6.4q-2.4-1.8 0-6.4z" fill="var(--acc)"></path>
+<text x="70" y="202" text-anchor="middle" font-family="'Cormorant Garamond', Georgia, serif" font-size="13" letter-spacing="2.4" fill="var(--ink)">I DENARI</text>
+</svg>`,
 };
 
 /** Gli arcani tra cui scegliere per un conto o una carta. */
@@ -268,6 +344,7 @@ export const ARCANI = [
   { id: 'diavolo', nome: 'Il Diavolo' },
   { id: 'luna', nome: 'La Luna' },
   { id: 'morte', nome: 'La Morte' },
+  { id: 'denari', nome: 'I Denari' },
 ];
 
 export const tarocco = (arcano) => TAROCCHI[arcano] || TAROCCHI.torre;
