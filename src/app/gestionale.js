@@ -3,7 +3,7 @@
 
 import { daGestionale, rapportoFatture } from '../engine/index.js';
 
-export const CONNETTORE_FATTURE = 'FISCOOOO fatture';
+export const CONNETTORE_FATTURE = 'FISCOOOO';
 const STRUMENTO = 'fatture';
 
 /** stato: 'spento' (nessun connettore), 'leggo', 'pronto' o 'errore' */
